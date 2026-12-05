@@ -241,7 +241,7 @@ function NeverUI:CreateWindow(options)
 		Size = UDim2.fromOffset(12, 12),
 		BackgroundTransparency = 1,
 		Image = SEARCH,
-		ImageColor3 = C.Muted,
+		ImageColor3 = Color3.new(1, 1, 1),
 	}, searchBox)
 
 	local divider = create("Frame", {
@@ -512,7 +512,7 @@ function NeverUI:CreateWindow(options)
 				Name = "Box",
 				Position = UDim2.fromOffset(0, 21),
 				Size = UDim2.new(1, 0, 0, 0),
-				BackgroundColor3 = Color3.new(1, 1, 1),
+				BackgroundColor3 = Color3.fromRGB(163, 162, 165),
 				BackgroundTransparency = 0.96,
 				BorderSizePixel = 0,
 				AutomaticSize = Enum.AutomaticSize.Y,
@@ -848,7 +848,7 @@ function NeverUI:CreateWindow(options)
 				local icons = cfg.Icons or FIELD_ICONS
 				local data = { _value = value, _options = options }
 				local frameWidth = tonumber(cfg.Width) or 200
-				local listHeight = math.min(#options * 20, 150)
+				local listHeight = math.min(#options * 20, 200)
 				local isOpen = false
 
 				local frame = create("Frame", {
@@ -952,7 +952,7 @@ function NeverUI:CreateWindow(options)
 							BorderSizePixel = 0,
 							AutoButtonColor = false,
 							Font = Enum.Font.GothamBold,
-							Text = "       " .. tostring(option),
+							Text = ((icons and icons[option]) and "       " or "   ") .. tostring(option),
 							TextColor3 = C.Muted,
 							TextSize = 14,
 							TextXAlignment = Enum.TextXAlignment.Left,
@@ -982,7 +982,7 @@ function NeverUI:CreateWindow(options)
 						end)
 						table.insert(optionButtons, optionButton)
 					end
-					listHeight = math.min(#data._options * 20, 150)
+					listHeight = math.min(#data._options * 20, 200)
 					if not isOpen then
 						frame.Size = UDim2.new(0, frameWidth, 0, 20)
 					end
