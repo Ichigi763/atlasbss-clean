@@ -120,7 +120,7 @@ function NeverUI:CreateWindow(options)
 		Name = "NeverUI",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		ZIndexBehavior = Enum.ZIndexBehavior.Global,
 		DisplayOrder = 100,
 	})
 	pcall(function() screenGui.Parent = guiParent end)
@@ -505,7 +505,7 @@ function NeverUI:CreateWindow(options)
 				BackgroundTransparency = 1,
 				Image = ARROW,
 				ImageColor3 = Color3.new(1, 1, 1),
-				Rotation = Section._open and 90 or 0,
+				Rotation = Section._open and 90 or 180,
 			}, header)
 
 			local box = create("Frame", {
@@ -529,7 +529,7 @@ function NeverUI:CreateWindow(options)
 
 			local function setOpen(open)
 				Section._open = open
-				TweenService:Create(arrow, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { Rotation = open and 90 or 0 }):Play()
+				TweenService:Create(arrow, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { Rotation = open and 90 or 180 }):Play()
 				box.Visible = open
 			end
 			setOpen(Section._open)
@@ -847,10 +847,13 @@ function NeverUI:CreateWindow(options)
 				local showValue = cfg.ShowValue ~= false
 				local icons = cfg.Icons or FIELD_ICONS
 				local data = { _value = value, _options = options }
+				local frameWidth = tonumber(cfg.Width) or 200
+				local listHeight = math.min(#options * 20, 150)
+				local isOpen = false
 
 				local frame = create("Frame", {
 					Name = "Dropdown",
-					Size = UDim2.fromOffset(tonumber(cfg.Width) or 200, 20),
+					Size = UDim2.fromOffset(frameWidth, 20),
 					BackgroundTransparency = 1,
 				}, box)
 
@@ -888,10 +891,10 @@ function NeverUI:CreateWindow(options)
 				local boxFrame = create("Frame", {
 					Name = "Box",
 					Position = UDim2.fromOffset(0, 24),
-					Size = UDim2.new(1, 0, 0, math.min(#options * 20, 150)),
+					Size = UDim2.new(1, 0, 1, -24),
 					BackgroundColor3 = C.Control,
 					BorderSizePixel = 0,
-					Visible = false,
+					Visible = true,
 					ZIndex = 5,
 				}, frame)
 				corner(boxFrame, 4)
@@ -913,7 +916,10 @@ function NeverUI:CreateWindow(options)
 				corner(objects, 4)
 
 				local function setOpen(open)
-					boxFrame.Visible = open
+					isOpen = open == true
+					TweenService:Create(frame, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {
+						Size = UDim2.new(0, frameWidth, 0, isOpen and (24 + listHeight) or 20),
+					}):Play()
 				end
 
 				local function choose(option)
@@ -927,7 +933,7 @@ function NeverUI:CreateWindow(options)
 				end
 
 				button.MouseButton1Click:Connect(function()
-					setOpen(not boxFrame.Visible)
+					setOpen(not isOpen)
 				end)
 
 				local optionButtons = {}
@@ -976,7 +982,10 @@ function NeverUI:CreateWindow(options)
 						end)
 						table.insert(optionButtons, optionButton)
 					end
-					boxFrame.Size = UDim2.new(1, 0, 0, math.min(#data._options * 20, 150))
+					listHeight = math.min(#data._options * 20, 150)
+					if not isOpen then
+						frame.Size = UDim2.new(0, frameWidth, 0, 20)
+					end
 				end
 
 				buildOptions()
