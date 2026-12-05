@@ -33,6 +33,7 @@ local C = {
 local ARROW = "https://www.roblox.com/Thumbs/Asset.ashx?width=420&height=420&assetId=4731371541"
 local CHEVRON = "https://www.roblox.com/Thumbs/Asset.ashx?width=420&height=420&assetId=4744658743"
 local SEARCH = "rbxassetid://10734943674"
+local INFO = "rbxassetid://10723415903"
 
 local TAB_ICONS = {
 	Home = "rbxassetid://10723415903",
@@ -609,7 +610,7 @@ function NeverUI:CreateWindow(options)
 
 				local frame = create("Frame", {
 					Name = "TextBox",
-					Size = UDim2.fromOffset(200, 20),
+					Size = cfg.Full and UDim2.new(1, -15, 0, 20) or UDim2.fromOffset(tonumber(cfg.Width) or 200, 20),
 					BackgroundColor3 = C.Control,
 					BorderSizePixel = 0,
 				}, box)
@@ -690,6 +691,19 @@ function NeverUI:CreateWindow(options)
 					TextSize = 13,
 					TextXAlignment = Enum.TextXAlignment.Left,
 				}, button)
+
+				if cfg.Info then
+					create("ImageButton", {
+						Name = "Indicator",
+						Position = UDim2.new(1, -15, 0, 3),
+						Size = UDim2.fromOffset(15, 15),
+						BackgroundTransparency = 1,
+						AutoButtonColor = false,
+						Image = INFO,
+						ImageColor3 = Color3.new(1, 1, 1),
+						ImageTransparency = 0.5,
+					}, row)
+				end
 
 				local function apply(state, silent)
 					data._value = state == true
@@ -850,6 +864,18 @@ function NeverUI:CreateWindow(options)
 				local frameWidth = tonumber(cfg.Width) or 200
 				local listHeight = math.min(#options * 20, 200)
 				local isOpen = false
+				local multi = cfg.Multi == true
+				local buildOptions
+				local selectedSet = {}
+				if multi then
+					local initial = cfg.Selected
+					if initial == nil and cfg.SelectAll then
+						initial = options
+					end
+					for _, option in ipairs(initial or {}) do
+						selectedSet[option] = true
+					end
+				end
 
 				local frame = create("Frame", {
 					Name = "Dropdown",
@@ -858,6 +884,9 @@ function NeverUI:CreateWindow(options)
 				}, box)
 
 				local function displayText()
+					if multi then
+						return "   " .. dropdownTitle
+					end
 					if showValue and value and value ~= "" then
 						return "   " .. dropdownTitle .. ": " .. tostring(value)
 					end
@@ -922,7 +951,25 @@ function NeverUI:CreateWindow(options)
 					}):Play()
 				end
 
+				local function selectedList()
+					local list = {}
+					for _, option in ipairs(data._options) do
+						if selectedSet[option] then
+							table.insert(list, option)
+						end
+					end
+					return list
+				end
+
 				local function choose(option)
+					if multi then
+						selectedSet[option] = not selectedSet[option] or nil
+						buildOptions()
+						if type(cfg.Callback) == "function" then
+							pcall(cfg.Callback, selectedList())
+						end
+						return
+					end
 					value = option
 					data._value = option
 					button.Text = displayText()
@@ -938,12 +985,20 @@ function NeverUI:CreateWindow(options)
 
 				local optionButtons = {}
 
-				local function buildOptions()
+				buildOptions = function()
 					for _, btn in ipairs(optionButtons) do
 						btn:Destroy()
 					end
 					optionButtons = {}
 					for index, option in ipairs(data._options) do
+						local hasIcon = icons and icons[option]
+						local checked = multi and selectedSet[option]
+						local prefix
+						if hasIcon then
+							prefix = checked and "✓      " or "       "
+						else
+							prefix = checked and "✓ " or "   "
+						end
 						local optionButton = create("TextButton", {
 							Name = "DropdownButton",
 							Size = UDim2.new(1, 0, 0, 20),
@@ -952,7 +1007,7 @@ function NeverUI:CreateWindow(options)
 							BorderSizePixel = 0,
 							AutoButtonColor = false,
 							Font = Enum.Font.GothamBold,
-							Text = ((icons and icons[option]) and "       " or "   ") .. tostring(option),
+							Text = prefix .. tostring(option),
 							TextColor3 = C.Muted,
 							TextSize = 14,
 							TextXAlignment = Enum.TextXAlignment.Left,
@@ -960,10 +1015,10 @@ function NeverUI:CreateWindow(options)
 							ZIndex = 6,
 						}, objects)
 						corner(optionButton, 4)
-						if icons and icons[option] then
+						if hasIcon then
 							create("ImageLabel", {
 								Name = "ImageLabel",
-								Position = UDim2.new(0, 5, 0.5, -7),
+								Position = UDim2.new(0, multi and 20 or 5, 0.5, -7),
 								Size = UDim2.fromOffset(15, 15),
 								BackgroundTransparency = 1,
 								Image = icons[option],
@@ -991,6 +1046,17 @@ function NeverUI:CreateWindow(options)
 				buildOptions()
 
 				function data:Set(option, silent)
+					if multi then
+						selectedSet = {}
+						for _, name in ipairs(type(option) == "table" and option or {}) do
+							selectedSet[name] = true
+						end
+						buildOptions()
+						if not silent and type(cfg.Callback) == "function" then
+							pcall(cfg.Callback, selectedList())
+						end
+						return
+					end
 					if option ~= nil then
 						value = option
 						data._value = option
@@ -1001,6 +1067,9 @@ function NeverUI:CreateWindow(options)
 					end
 				end
 				function data:Get()
+					if multi then
+						return selectedList()
+					end
 					return data._value
 				end
 				function data:Refresh(newOptions, default)
@@ -2108,7 +2177,8 @@ local function stepAutoConvert(hrp: BasePart): boolean
     end
 
     local pollen, capacity = getCoreStats()
-    local isFull = capacity > 0 and pollen >= (capacity * 0.99)
+    local percent = math.clamp(tonumber(State.ConvertHoneyAt) or 100, 1, 100)
+    local isFull = capacity > 0 and pollen >= (capacity * math.min(percent / 100, 0.995))
 
     if not Engine._converting then
         if isFull then
@@ -2179,7 +2249,25 @@ local function stepAutoFarm()
     end
 
     -- Determine active farming center & bounds (Sprout override or SelectedField)
+    local field2 = State.Field2
+    local field3 = State.Field3
+    local rotateInterval = tonumber(State.FieldInterval) or 10
+    if rotateInterval > 0 and (field2 and field2 ~= "None" or field3 and field3 ~= "None") then
+        local now = os.clock()
+        if not Engine._fieldRotateAt then
+            Engine._fieldRotateAt = now + rotateInterval * 60
+            Engine._fieldIndex = 1
+        elseif now >= Engine._fieldRotateAt then
+            Engine._fieldIndex = (Engine._fieldIndex or 1) + 1
+            Engine._fieldRotateAt = now + rotateInterval * 60
+        end
+    end
     local fieldName = State.SelectedField or "Sunflower Field"
+    if Engine._fieldIndex == 2 and field2 and field2 ~= "None" then
+        fieldName = field2
+    elseif Engine._fieldIndex == 3 and field3 and field3 ~= "None" then
+        fieldName = field3
+    end
     local fieldCFrame, fieldSize = getFieldData(fieldName)
     local sproutPos = getActiveSproutPosition()
     if sproutPos then
@@ -2387,32 +2475,13 @@ local Window = NeverUI:CreateWindow({
     Version = NEVER_VERSION,
 })
 
-local FIELD_LIST = {
-    "Sunflower Field",
-    "Dandelion Field",
-    "Mushroom Field",
-    "Blue Flower Field",
-    "Clover Field",
-    "Spider Field",
-    "Strawberry Field",
-    "Bamboo Field",
-    "Pineapple Patch",
-    "Stump Field",
-    "Cactus Field",
-    "Pumpkin Patch",
-    "Pine Tree Forest",
-    "Rose Field",
-    "Mountain Top Field",
-    "Pepper Patch",
-    "Coconut Field",
-}
-
 local FeatureToggles = {}
-local function addToggle(section, title, default, callback, isFeature)
+local function addToggle(section, title, default, callback, isFeature, info)
     local toggle = section:AddToggle({
         Title = title,
         Default = default,
         Callback = callback,
+        Info = info,
     })
     if isFeature then
         table.insert(FeatureToggles, toggle)
@@ -2440,98 +2509,464 @@ end, false)
 -- 2. Farming
 local FarmingTab = Window:AddTab("Farming", "⌂")
 
+-- Defaults below reproduce atlas_ui_dump_farming.json (Atlas' saved default config).
+State.SelectedField = "Dandelion Field"
+State.FarmPrecise = true
+State.FarmCoconuts = true
+State.FarmShowers = true
+State.AutoConvert = true
+State.StandInPrecise = true
+
+local ATLAS_FIELDS = {
+    "Bamboo Field",
+    "Blue Flower Field",
+    "Cactus Field",
+    "Clover Field",
+    "Coconut Field",
+    "Dandelion Field",
+    "Mountain Top Field",
+    "Mushroom Field",
+    "Pepper Patch",
+    "Pine Tree Forest",
+    "Pineapple Patch",
+    "Pumpkin Patch",
+    "Rose Field",
+    "Spider Field",
+    "Strawberry Field",
+    "Stump Field",
+    "Sunflower Field",
+}
+
+local FIELD_OPTIONS = {
+    "None",
+    "Bamboo Field",
+    "Blue Flower Field",
+    "Cactus Field",
+    "Clover Field",
+    "Coconut Field",
+    "Dandelion Field",
+    "Mountain Top Field",
+    "Mushroom Field",
+    "Pepper Patch",
+    "Pine Tree Forest",
+    "Pineapple Patch",
+    "Pumpkin Patch",
+    "Rose Field",
+    "Spider Field",
+    "Strawberry Field",
+    "Stump Field",
+    "Sunflower Field",
+}
+
+local function flagToggle(section, title, key, default, info)
+    local initial = State[key]
+    if initial == nil then
+        initial = default == true
+    end
+    return addToggle(section, title, initial, function(val)
+        State[key] = val
+        if key == "AutoFarm" and not val then
+            NeverEngine:CancelMovement()
+        end
+    end, true, info)
+end
+
 local FarmSec = FarmingTab:AddSection("Farming", "left", true)
 FarmSec:AddDropdown({
     Title = "Field",
-    Options = FIELD_LIST,
+    Options = ATLAS_FIELDS,
     Default = State.SelectedField,
     Callback = function(val)
         State.SelectedField = val
         NeverEngine:CancelMovement()
     end,
 })
-addToggle(FarmSec, "Autofarm", State.AutoFarm, function(val)
-    State.AutoFarm = val
-    if not val then
-        NeverEngine:CancelMovement()
-    end
-end, true)
-addToggle(FarmSec, "Auto Dig", State.AutoDig, function(val)
-    State.AutoDig = val
-end, true)
-
-local FarmSettings = FarmingTab:AddSection("Farm Settings", "left", false)
-FarmSettings:AddDropdown({
-    Title = "Movement",
-    Options = { "Tween", "Walk" },
-    Width = 250,
-    Default = State.MovementMode,
+FarmSec:AddDropdown({
+    Title = "Field 2",
+    Options = FIELD_OPTIONS,
+    Default = "None",
     Callback = function(val)
-        State.MovementMode = val
-        NeverEngine:CancelMovement()
+        State.Field2 = val
     end,
 })
+FarmSec:AddDropdown({
+    Title = "Field 3",
+    Options = FIELD_OPTIONS,
+    Default = "None",
+    Callback = function(val)
+        State.Field3 = val
+    end,
+})
+FarmSec:AddSlider({
+    Title = "Field Interval (minutes)",
+    Min = 0,
+    Max = 60,
+    Default = 10,
+    Callback = function(val)
+        State.FieldInterval = val
+    end,
+})
+flagToggle(FarmSec, "Autofarm", "AutoFarm", false)
+flagToggle(FarmSec, "Auto Sprinkler", "AutoSprinkler", false)
+flagToggle(FarmSec, "Auto Dig", "AutoDig", false)
+
+local FarmSettings = FarmingTab:AddSection("Farm Settings", "left", true)
+flagToggle(FarmSettings, "Auto Pop Star", "AutoPopStar", true)
+flagToggle(FarmSettings, "Auto Scorching Star", "AutoScorchingStar", true)
 FarmSettings:AddSlider({
-    Title = "Tween Speed (Fly)",
-    Min = 25,
-    Max = 120,
-    Default = State.TweenSpeed,
+    Title = "Maximum Scorching Score",
+    Min = 0,
+    Max = 100,
+    Default = 0,
     Callback = function(val)
-        State.TweenSpeed = val
+        State.MaxScorchingScore = val
     end,
 })
-local farmFlags = {
-    { "Collect Tokens", "CollectTokens" },
-    { "Prioritize Token Links", "PrioritizeTokenLinks" },
-    { "Collect Stickers", "CollectStickers" },
-    { "Farm Bubbles", "FarmBubbles" },
-    { "Farm Marks", "FarmMarks" },
-    { "Farm Precise", "FarmPrecise" },
-    { "Farm Fuzz Bombs", "FarmFuzzBombs" },
-    { "Farm Coconuts", "FarmCoconuts" },
-    { "Farm Showers", "FarmShowers" },
-    { "Farm Meteor Showers", "FarmMeteorShowers" },
-}
-for _, entry in ipairs(farmFlags) do
-    local key = entry[2]
-    addToggle(FarmSettings, entry[1], State[key], function(val)
-        State[key] = val
-    end, true)
-end
+flagToggle(FarmSettings, "Auto Line Up X-Flame", "AutoLineUpXFlame", false)
+flagToggle(FarmSettings, "Auto Gummy Star", "AutoGummyStar", true)
+flagToggle(FarmSettings, "Farm Blooms", "FarmBlooms", false)
+flagToggle(FarmSettings, "Farm Petals", "FarmPetals", true)
+flagToggle(FarmSettings, "Farm Bubbles", "FarmBubbles", false)
+flagToggle(FarmSettings, "Farm Coconuts", "FarmCoconuts", true)
+flagToggle(FarmSettings, "Farm Combo Coconuts", "FarmComboCoconuts", true, true)
+FarmSettings:AddSlider({
+    Title = "Maximum Combo Amount",
+    Min = 0,
+    Max = 100,
+    Default = 0,
+    Callback = function(val)
+        State.MaxComboAmount = val
+    end,
+})
+flagToggle(FarmSettings, "Change Field During Combo (Alt)", "ChangeFieldDuringCombo", false)
+flagToggle(FarmSettings, "Farm Duped Tokens", "FarmDupedTokens", true)
+FarmSettings:AddSlider({
+    Title = "Smiley Token Wait Duration (secs)",
+    Min = 0,
+    Max = 8,
+    Default = 4,
+    Callback = function(val)
+        State.SmileyWait = val
+    end,
+})
+flagToggle(FarmSettings, "Farm Fires", "FarmFires", false)
+flagToggle(FarmSettings, "Farm Fireflies", "FarmFireflies", false)
+flagToggle(FarmSettings, "Farm Fuzz Bombs", "FarmFuzzBombs", false)
+flagToggle(FarmSettings, "Farm Leaves", "FarmLeaves", false)
+flagToggle(FarmSettings, "Farm Marks", "FarmMarks", false)
+flagToggle(FarmSettings, "Farm Meteor Showers", "FarmMeteorShowers", false)
+flagToggle(FarmSettings, "Farm Precise", "FarmPrecise", true)
+flagToggle(FarmSettings, "Farm Precise Mark", "FarmPreciseMark", true)
+flagToggle(FarmSettings, "Track Precise", "TrackPrecise", false, true)
+FarmSettings:AddSlider({
+    Title = "Minimum Time Left To Farm Precise (secs)",
+    Min = 0,
+    Max = 60,
+    Default = 30,
+    Callback = function(val)
+        State.PreciseMin = val
+    end,
+})
+flagToggle(FarmSettings, "Farm Puppy Ball", "FarmPuppyBall", true)
+flagToggle(FarmSettings, "Farm Showers", "FarmShowers", true)
+flagToggle(FarmSettings, "Farm Triangulate", "FarmTriangulate", false)
+flagToggle(FarmSettings, "Farm Under Clouds", "FarmUnderClouds", true)
+flagToggle(FarmSettings, "Farm Under Balloons", "FarmUnderBalloons", false)
+flagToggle(FarmSettings, "Ignore Honey Tokens", "IgnoreHoneyTokens", false)
+flagToggle(FarmSettings, "Farm Near Position", "FarmNearPosition", false)
+FarmSettings:AddDropdown({
+    Title = "Field Position",
+    Options = { "Left", "Right", "Center" },
+    Default = "Left",
+    Width = 200,
+    Callback = function(val)
+        State.FieldPosition = val
+    end,
+})
+FarmSettings:AddDropdown({
+    Title = "Priority Tokens",
+    Options = {
+        "Baby Love", "Bitterberry", "Blue Boost", "Blueberry", "Coconut", "Festive Gift",
+        "Flame Fuel", "Focus", "Fuzz Bombs", "Gingerbread Bear", "Haste", "Honey",
+        "Honey Mark", "Inferno", "Inflate Balloon", "Mark Surge", "Melody", "Neonberry",
+        "Pineapple", "Pollen Haze", "Pollen Mark", "Red Boost", "Snowflake", "Strawberry",
+        "Summon Frog", "Sunflower Seed", "Surprise Party", "Target Practice", "Tornado", "Triangulate",
+    },
+    Width = 200,
+    Multi = true,
+    Icons = false,
+})
+FarmSettings:AddDropdown({
+    Title = "Allowed Duped Tokens",
+    Options = {
+        "Baby Love", "Blue Boost", "Festive Gift", "Flame Fuel", "Focus", "Fuzz Bombs",
+        "Haste", "Honey Mark", "Inferno", "Inflate Balloon", "Mark Surge", "Melody",
+        "Pollen Haze", "Pollen Mark", "Red Boost", "Summon Frog", "Surprise Party",
+        "Target Practice", "Tornado", "Triangulate",
+    },
+    Width = 200,
+    Multi = true,
+    Icons = false,
+})
 
-local ConvertSettings = FarmingTab:AddSection("Convert Settings", "left", false)
-local convertFlags = {
-    { "Auto Convert", "AutoConvert" },
-    { "Convert Balloons", "ConvertBalloons" },
-    { "Stand In Precise", "StandInPrecise" },
-}
-for _, entry in ipairs(convertFlags) do
-    local key = entry[2]
-    addToggle(ConvertSettings, entry[1], State[key], function(val)
-        State[key] = val
-    end, true)
-end
+local ConvertSettings = FarmingTab:AddSection("Convert Settings", "left", true)
+flagToggle(ConvertSettings, "Convert Honey", "AutoConvert", true)
+ConvertSettings:AddSlider({
+    Title = "Convert Honey At",
+    Min = 0,
+    Max = 100,
+    Default = 100,
+    Callback = function(val)
+        State.ConvertHoneyAt = val
+    end,
+})
+flagToggle(ConvertSettings, "Convert Hive Balloon", "ConvertBalloons", false)
+ConvertSettings:AddSlider({
+    Title = "Convert Balloon At (blessing minutes)",
+    Min = 0,
+    Max = 60,
+    Default = 30,
+    Callback = function(val)
+        State.ConvertBalloonAt = val
+    end,
+})
+flagToggle(ConvertSettings, "Wait Before Converting", "WaitBeforeConverting", false)
+ConvertSettings:AddSlider({
+    Title = "Time To Wait (seconds)",
+    Min = 0,
+    Max = 64,
+    Default = 15,
+    Callback = function(val)
+        State.ConvertWaitTime = val
+    end,
+})
+flagToggle(ConvertSettings, "Stand In Precise Crosshair", "StandInPrecise", true)
+ConvertSettings:AddSlider({
+    Title = "Stand In Precise Crosshair At",
+    Min = 0,
+    Max = 100,
+    Default = 75,
+    Callback = function(val)
+        State.StandInPreciseAt = val
+    end,
+})
+flagToggle(ConvertSettings, "Use Coconut To Convert", "UseCoconutConvert", false)
+ConvertSettings:AddSlider({
+    Title = "Use Coconut At Percentage",
+    Min = 0,
+    Max = 100,
+    Default = 85,
+    Callback = function(val)
+        State.CoconutAt = val
+    end,
+})
+flagToggle(ConvertSettings, "Instant Convert", "InstantConvert", false)
+ConvertSettings:AddDropdown({
+    Title = "Instant Convert Type",
+    Options = { "Micro Converter", "Ticket Converters", "Whirligig" },
+    Default = "Micro Converter",
+    Width = 250,
+    Icons = false,
+})
+flagToggle(ConvertSettings, "Auto Honey Mask For Balloon", "AutoHoneyMask", false)
+ConvertSettings:AddDropdown({
+    Title = "Default Mask",
+    Options = { "Demon Mask", "Diamond Mask", "Gummy Mask", "Bubble Mask", "Fire Mask" },
+    Default = "Diamond Mask",
+    Width = 250,
+    Icons = false,
+})
+flagToggle(ConvertSettings, "Collect Festive Blessing", "CollectFestiveBlessing", false)
+flagToggle(ConvertSettings, "Convert Only When In Field", "ConvertOnlyInField", false)
+flagToggle(ConvertSettings, "Convert Balloon When Bag Full", "ConvertBalloonBagFull", false)
+flagToggle(ConvertSettings, "Convert Balloon When Bag Full + 6x Bubble Bloat", "ConvertBalloonBubbleBloat", false)
+flagToggle(ConvertSettings, "Use Enzymes For Converting Balloon", "UseEnzymesBalloon", false)
+flagToggle(ConvertSettings, "Reset When Converting", "ResetWhenConverting", false)
 
-FarmingTab:AddSection("Guiding Star Settings", "left", false)
-FarmingTab:AddSection("Natro Patterns", "left", false)
-FarmingTab:AddSection("Face Settings", "left", false)
+local GuidingStar = FarmingTab:AddSection("Guiding Star Settings", "left", true)
+flagToggle(GuidingStar, "Auto Guiding Star", "AutoGuidingStar", false)
+GuidingStar:AddDropdown({
+    Title = "Allowed Fields",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+})
+
+local Natro = FarmingTab:AddSection("Natro Patterns", "left", false)
+flagToggle(Natro, "Use Pattern", "UsePattern", false)
+Natro:AddDropdown({
+    Title = "Pattern",
+    Options = { "CornerXSnake", "Tideshift", "Diamond", "Square", "E_lol" },
+    Default = "CornerXSnake",
+    Width = 200,
+    Icons = false,
+})
+Natro:AddDropdown({
+    Title = "Pattern Start",
+    Options = { "Top Left", "Top Right", "Center", "Bottom Left", "Bottom Right" },
+    Default = "Center",
+    Width = 200,
+    Icons = false,
+})
+Natro:AddDropdown({
+    Title = "Sprinkler Position",
+    Options = { "Top", "Center", "Bottom" },
+    Default = "Center",
+    Width = 200,
+    Icons = false,
+})
+Natro:AddDropdown({
+    Title = "Allowed Fields",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+})
+Natro:AddTextBox({ Title = "", Width = 200 })
+Natro:AddTextBox({ Title = "", Width = 200 })
+Natro:AddButton({
+    Title = "Export Pattern",
+    Callback = function()
+        Window:Notify("Never", "Pattern export is not available in V0.3.", 3)
+    end,
+})
+
+local FaceSettings = FarmingTab:AddSection("Face Settings", "left", true)
+flagToggle(FaceSettings, "Face Balloons During Tidal Surge", "FaceBalloons", false)
+flagToggle(FaceSettings, "Face Golden Balloons During Tidal Surge", "FaceGoldenBalloons", false)
+flagToggle(FaceSettings, "Face Bubbles", "FaceBubbles", false)
+flagToggle(FaceSettings, "Face Golden Bubbles", "FaceGoldenBubbles", false)
+flagToggle(FaceSettings, "Face Blooms", "FaceBlooms", false)
+flagToggle(FaceSettings, "Face Center", "FaceCenter", false)
+flagToggle(FaceSettings, "Face Fires", "FaceFires", false)
+flagToggle(FaceSettings, "Refresh Flames", "RefreshFlames", false)
+flagToggle(FaceSettings, "Farm With Shift Lock", "FarmShiftLock", false)
+FaceSettings:AddDropdown({
+    Title = "Face Method",
+    Options = { "Shift Lock", "BodyGyro" },
+    Default = "BodyGyro",
+    Width = 200,
+    Icons = false,
+})
+FaceSettings:AddDropdown({
+    Title = "Shift Lock Direction",
+    Options = { "North", "East", "South", "West" },
+    Default = "South",
+    Width = 200,
+    Icons = false,
+})
 
 local SproutSettings = FarmingTab:AddSection("Sprout Settings", "right", true)
-addToggle(SproutSettings, "Farm Sprouts", State.FarmSprouts, function(val)
-    State.FarmSprouts = val
-end, true)
-addToggle(SproutSettings, "Collect Hidden Stickers", State.CollectHiddenStickers, function(val)
-    State.CollectHiddenStickers = val
-end, true)
-addToggle(SproutSettings, "Collect Tokens", State.CollectTokens, function(val)
-    State.CollectTokens = val
-end, true)
-SproutSettings:AddLabel("Amount To Plant")
+flagToggle(SproutSettings, "Farm Sprouts", "FarmSprouts", false)
+SproutSettings:AddDropdown({
+    Title = "Allowed Fields",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+})
+SproutSettings:AddDropdown({
+    Title = "Sprout Rarity",
+    Options = { "Basic", "Rare", "Moon", "Gummy", "Epic+" },
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+    Icons = false,
+})
+flagToggle(SproutSettings, "Auto Plant Sprouts", "AutoPlantSprouts", false)
+flagToggle(SproutSettings, "Collect Tokens", "CollectTokens", true)
+flagToggle(SproutSettings, "Plant During Day Only", "PlantDayOnly", false)
+flagToggle(SproutSettings, "Plant During Night Only", "PlantNightOnly", false)
+SproutSettings:AddTextBox({ Title = "Amount To Plant", Full = true })
 local AmountLeftLabel = SproutSettings:AddLabel("Amount Left: ?")
 
-FarmingTab:AddSection("Puffshrooms", "right", false)
-FarmingTab:AddSection("Follow Player", "right", false)
-FarmingTab:AddSection("Badges", "right", false)
+local Puffshrooms = FarmingTab:AddSection("Puffshrooms", "right", true)
+flagToggle(Puffshrooms, "Farm Puffshrooms", "FarmPuffshrooms", false)
+flagToggle(Puffshrooms, "High Level Priority", "PuffHighLevelPriority", false)
+flagToggle(Puffshrooms, "Maintain 100x Blessing", "PuffMaintainBlessing", false)
+Puffshrooms:AddSlider({
+    Title = "Minimum Level",
+    Min = 1,
+    Max = 30,
+    Default = 1,
+    Callback = function(val)
+        State.PuffMinLevel = val
+    end,
+})
+Puffshrooms:AddSlider({
+    Title = "Maximum Level",
+    Min = 1,
+    Max = 30,
+    Default = 15,
+    Callback = function(val)
+        State.PuffMaxLevel = val
+    end,
+})
+Puffshrooms:AddSlider({
+    Title = "Minimum Time (seconds)",
+    Min = 1,
+    Max = 60,
+    Default = 30,
+    Callback = function(val)
+        State.PuffMinTime = val
+    end,
+})
+Puffshrooms:AddDropdown({
+    Title = "Minimum Rarity",
+    Options = { "Common", "Rare", "Epic" },
+    Default = "Common",
+    Width = 200,
+    Icons = false,
+})
+Puffshrooms:AddDropdown({
+    Title = "Allowed Fields",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+})
+Puffshrooms:AddDropdown({
+    Title = "Priority Fields",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    ShowValue = false,
+})
+
+local FollowPlayer = FarmingTab:AddSection("Follow Player", "right", true)
+FollowPlayer:AddLabel("This will not work if hide other players is enabled")
+FollowPlayer:AddDropdown({
+    Title = "Follow Player",
+    Options = { "None", "olqDEMONplo", "dsfh3w4hrhf" },
+    Default = "None",
+    Width = 200,
+    Icons = false,
+})
+FollowPlayer:AddDropdown({
+    Title = "Allowed Fields",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+})
+
+local Badges = FarmingTab:AddSection("Badges", "right", true)
+flagToggle(Badges, "Farm Badges", "FarmBadges", false)
+flagToggle(Badges, "Auto Claim Badges", "AutoClaimBadges", false)
+Badges:AddDropdown({
+    Title = "Allowed Badges",
+    Options = ATLAS_FIELDS,
+    Width = 200,
+    Multi = true,
+    SelectAll = true,
+})
+Badges:AddDropdown({
+    Title = "Priority",
+    Options = { "Highest Level", "Lowest Level", "Lowest Pollen Needed" },
+    Default = "Lowest Pollen Needed",
+    Width = 200,
+    Icons = false,
+})
 
 -- 3. Combat
 local CombatTab = Window:AddTab("Combat", "⚔")
