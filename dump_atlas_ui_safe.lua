@@ -129,8 +129,10 @@ end
 if target then
 	local data = dumpInst(target.gui, 0)
 	local json = HttpService:JSONEncode(data)
+	local stamp = tostring(os.date("%H%M%S"))
+	writeOut("atlas_ui_" .. stamp .. ".json", json)
 	writeOut("atlas_ui_dump.json", json)
-	print("[NeverDump] DUMPED " .. tostring(#json) .. " bytes from " .. target.root .. "/" .. target.gui.Name)
+	print("[NeverDump] DUMPED " .. tostring(#json) .. " bytes from " .. target.root .. "/" .. target.gui.Name .. " as atlas_ui_" .. stamp .. ".json")
 else
 	writeOut("atlas_probe.txt", table.concat(probe, "\n"))
 	print("[NeverDump] Atlas window not found. Probe saved.")
