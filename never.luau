@@ -594,6 +594,62 @@ function NeverUI:CreateWindow(options)
 				return { _button = button }
 			end
 
+			function Section:AddSpacer(height)
+				create("Frame", {
+					Name = "Spacer",
+					Size = UDim2.new(1, 0, 0, tonumber(height) or 10),
+					BackgroundTransparency = 1,
+				}, box)
+			end
+
+			function Section:AddTextBox(cfg)
+				cfg = cfg or {}
+				local boxTitle = tostring(cfg.Title or "")
+				register(boxTitle)
+
+				local frame = create("Frame", {
+					Name = "TextBox",
+					Size = UDim2.fromOffset(200, 20),
+					BackgroundColor3 = C.Control,
+					BorderSizePixel = 0,
+				}, box)
+				corner(frame, 4)
+
+				local input = create("TextBox", {
+					Name = "TextBox",
+					Position = UDim2.fromOffset(10, 0),
+					Size = UDim2.new(1, -10, 1, 0),
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					Font = Enum.Font.GothamBold,
+					Text = tostring(cfg.Default or ""),
+					PlaceholderText = boxTitle,
+					PlaceholderColor3 = C.Muted,
+					TextColor3 = C.Muted,
+					TextSize = 13,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ClearTextOnFocus = false,
+				}, frame)
+
+				input.FocusLost:Connect(function()
+					if type(cfg.Callback) == "function" then
+						pcall(cfg.Callback, input.Text)
+					end
+				end)
+
+				local data = { _input = input }
+				function data:Set(value, silent)
+					input.Text = tostring(value or "")
+					if not silent and type(cfg.Callback) == "function" then
+						pcall(cfg.Callback, input.Text)
+					end
+				end
+				function data:Get()
+					return input.Text
+				end
+				return data
+			end
+
 			function Section:AddToggle(cfg)
 				cfg = cfg or {}
 				local toggleTitle = tostring(cfg.Title or "Toggle")
@@ -776,6 +832,9 @@ function NeverUI:CreateWindow(options)
 				function data:Get()
 					return data._value
 				end
+				function data:SetVisible(visible)
+					frame.Visible = visible == true
+				end
 				return data
 			end
 
@@ -872,45 +931,55 @@ function NeverUI:CreateWindow(options)
 				end)
 
 				local optionButtons = {}
-				for index, option in ipairs(options) do
-					local optionButton = create("TextButton", {
-						Name = "DropdownButton",
-						Size = UDim2.new(1, 0, 0, 20),
-						BackgroundColor3 = C.Main,
-						BackgroundTransparency = 1,
-						BorderSizePixel = 0,
-						AutoButtonColor = false,
-						Font = Enum.Font.GothamBold,
-						Text = "       " .. tostring(option),
-						TextColor3 = C.Muted,
-						TextSize = 14,
-						TextXAlignment = Enum.TextXAlignment.Left,
-						LayoutOrder = index,
-						ZIndex = 6,
-					}, objects)
-					corner(optionButton, 4)
-					if icons and icons[option] then
-						create("ImageLabel", {
-							Name = "ImageLabel",
-							Position = UDim2.new(0, 5, 0.5, -7),
-							Size = UDim2.fromOffset(15, 15),
-							BackgroundTransparency = 1,
-							Image = icons[option],
-							ImageColor3 = Color3.new(1, 1, 1),
-							ZIndex = 7,
-						}, optionButton)
+
+				local function buildOptions()
+					for _, btn in ipairs(optionButtons) do
+						btn:Destroy()
 					end
-					optionButton.MouseButton1Click:Connect(function()
-						choose(option)
-					end)
-					optionButton.MouseEnter:Connect(function()
-						optionButton.BackgroundTransparency = 0.6
-					end)
-					optionButton.MouseLeave:Connect(function()
-						optionButton.BackgroundTransparency = 1
-					end)
-					table.insert(optionButtons, optionButton)
+					optionButtons = {}
+					for index, option in ipairs(data._options) do
+						local optionButton = create("TextButton", {
+							Name = "DropdownButton",
+							Size = UDim2.new(1, 0, 0, 20),
+							BackgroundColor3 = C.Main,
+							BackgroundTransparency = 1,
+							BorderSizePixel = 0,
+							AutoButtonColor = false,
+							Font = Enum.Font.GothamBold,
+							Text = "       " .. tostring(option),
+							TextColor3 = C.Muted,
+							TextSize = 14,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							LayoutOrder = index,
+							ZIndex = 6,
+						}, objects)
+						corner(optionButton, 4)
+						if icons and icons[option] then
+							create("ImageLabel", {
+								Name = "ImageLabel",
+								Position = UDim2.new(0, 5, 0.5, -7),
+								Size = UDim2.fromOffset(15, 15),
+								BackgroundTransparency = 1,
+								Image = icons[option],
+								ImageColor3 = Color3.new(1, 1, 1),
+								ZIndex = 7,
+							}, optionButton)
+						end
+						optionButton.MouseButton1Click:Connect(function()
+							choose(option)
+						end)
+						optionButton.MouseEnter:Connect(function()
+							optionButton.BackgroundTransparency = 0.6
+						end)
+						optionButton.MouseLeave:Connect(function()
+							optionButton.BackgroundTransparency = 1
+						end)
+						table.insert(optionButtons, optionButton)
+					end
+					boxFrame.Size = UDim2.new(1, 0, 0, math.min(#data._options * 20, 150))
 				end
+
+				buildOptions()
 
 				function data:Set(option, silent)
 					if option ~= nil then
@@ -926,16 +995,13 @@ function NeverUI:CreateWindow(options)
 					return data._value
 				end
 				function data:Refresh(newOptions, default)
-					for _, btn in ipairs(optionButtons) do
-						btn:Destroy()
-					end
-					optionButtons = {}
 					data._options = newOptions or {}
 					if default ~= nil then
 						value = default
 						data._value = default
 						button.Text = displayText()
 					end
+					buildOptions()
 				end
 				return data
 			end
@@ -2489,14 +2555,33 @@ for _, tabInfo in ipairs({
     sec:AddLabel("Coming in a later Never update.")
 end
 
--- 5. Config
+-- 5. Config (Atlas v1.0 layout: Movement left, Settings right)
 local ConfigTab = Window:AddTab("Config", "⚙")
 
-local PlayerMovement = ConfigTab:AddSection("Player & Movement", "full", true)
-addToggle(PlayerMovement, "Walk Speed", State.WalkSpeedEnabled, function(val)
+local Movement = ConfigTab:AddSection("Movement", "left", true)
+Movement:AddDropdown({
+    Title = "Movement",
+    Options = { "Tween", "Walk" },
+    Width = 250,
+    Default = State.MovementMode,
+    Callback = function(val)
+        State.MovementMode = val
+        NeverEngine:CancelMovement()
+    end,
+})
+addToggle(Movement, "Use Red Cannon", false, function(val)
+    State.UseRedCannon = val
+end, false)
+addToggle(Movement, "Use Jump Shortcuts", false, function(val)
+    State.UseJumpShortcuts = val
+end, false)
+addToggle(Movement, "Enable Walk Speed", State.WalkSpeedEnabled, function(val)
     State.WalkSpeedEnabled = val
 end, false)
-PlayerMovement:AddSlider({
+addToggle(Movement, "Dynamic Walk Speed", false, function(val)
+    State.DynamicWalkSpeed = val
+end, false)
+Movement:AddSlider({
     Title = "Walk Speed",
     Min = 16,
     Max = 120,
@@ -2505,16 +2590,223 @@ PlayerMovement:AddSlider({
         State.WalkSpeed = val
     end,
 })
-addToggle(PlayerMovement, "Fly", State.FlyEnabled, function(val)
-    State.FlyEnabled = val
-end, false)
-PlayerMovement:AddSlider({
-    Title = "Fly Speed",
-    Min = 20,
-    Max = 150,
-    Default = State.FlySpeed,
+local MultiplierSlider = Movement:AddSlider({
+    Title = "Walk Speed Multiplier",
+    Min = 1,
+    Max = 3,
+    Step = 0.1,
+    Default = 1.5,
     Callback = function(val)
-        State.FlySpeed = val
+        State.WalkSpeedMultiplier = val
+    end,
+})
+MultiplierSlider:SetVisible(false)
+local TweenSlider = Movement:AddSlider({
+    Title = "Tween Speed",
+    Min = 1,
+    Max = 15,
+    Step = 0.5,
+    Default = 6,
+    Callback = function(val)
+        State.TweenSpeed = val * 10
+    end,
+})
+TweenSlider:SetVisible(false)
+Movement:AddLabel("Speeds above 70 and 8 are not recommended")
+Movement:AddLabel("If your character is sliding or stuck on ledges change it")
+Movement:AddButton({
+    Title = "Copy Discord",
+    Callback = function()
+        if type(setclipboard) == "function" then
+            pcall(setclipboard, "https://github.com/Ichigi763/atlasbss-clean")
+        end
+        Window:Notify("Never", "Link copied to clipboard.", 3)
+    end,
+})
+
+local Settings = ConfigTab:AddSection("Settings", "right", true)
+
+local HttpService = game:GetService("HttpService")
+local CONFIG_FILE = "Never_configs.json"
+local configs = {}
+local configMeta = {}
+
+local function loadConfigStore()
+    if type(readfile) ~= "function" then
+        return
+    end
+    local ok, raw = pcall(readfile, CONFIG_FILE)
+    if not ok or type(raw) ~= "string" then
+        return
+    end
+    local okDecode, data = pcall(HttpService.JSONDecode, HttpService, raw)
+    if not okDecode or type(data) ~= "table" then
+        return
+    end
+    configs = type(data.configs) == "table" and data.configs or {}
+    configMeta = type(data.meta) == "table" and data.meta or {}
+end
+
+local function saveConfigStore()
+    if type(writefile) ~= "function" then
+        return
+    end
+    local okEncode, raw = pcall(HttpService.JSONEncode, HttpService, { configs = configs, meta = configMeta })
+    if okEncode and type(raw) == "string" then
+        pcall(writefile, CONFIG_FILE, raw)
+    end
+end
+
+local function snapshotState()
+    local snap = {}
+    for key, value in pairs(State) do
+        local kind = type(value)
+        if kind == "number" or kind == "string" or kind == "boolean" then
+            snap[key] = value
+        end
+    end
+    return snap
+end
+
+local function configNameList()
+    local names = {}
+    for name in pairs(configs) do
+        table.insert(names, name)
+    end
+    table.sort(names)
+    if #names == 0 then
+        names = { "Preset 1" }
+    end
+    return names
+end
+
+loadConfigStore()
+
+local selectedConfig = configMeta.selected
+if type(selectedConfig) ~= "string" or (configs[selectedConfig] == nil and selectedConfig ~= "Preset 1") then
+    selectedConfig = configNameList()[1]
+end
+configMeta.selected = selectedConfig
+
+local ConfigPicker = Settings:AddDropdown({
+    Title = "Selected Config",
+    Options = configNameList(),
+    Default = selectedConfig,
+    Icons = false,
+    Callback = function(name)
+        selectedConfig = name
+        configMeta.selected = name
+        saveConfigStore()
+    end,
+})
+
+Settings:AddTextBox({
+    Title = "Autoload For Username",
+    Default = configMeta.autoload or "",
+    Callback = function(value)
+        configMeta.autoload = value
+        saveConfigStore()
+    end,
+})
+
+Settings:AddTextBox({
+    Title = "Rename Config",
+    Default = "",
+    Callback = function(value)
+        local newName = string.gsub(tostring(value or ""), "^%s+", "")
+        newName = string.gsub(newName, "%s+$", "")
+        if newName == "" or configs[selectedConfig] == nil then
+            return
+        end
+        configs[newName] = configs[selectedConfig]
+        configs[selectedConfig] = nil
+        selectedConfig = newName
+        configMeta.selected = newName
+        ConfigPicker:Refresh(configNameList(), selectedConfig)
+        saveConfigStore()
+    end,
+})
+
+Settings:AddButton({
+    Title = "Export Config To Clipboard",
+    Callback = function()
+        local data = configs[selectedConfig] or snapshotState()
+        if type(setclipboard) == "function" then
+            local okEncode, raw = pcall(HttpService.JSONEncode, HttpService, data)
+            if okEncode and type(raw) == "string" then
+                pcall(setclipboard, raw)
+            end
+        end
+        Window:Notify("Never", "Config exported to clipboard.", 3)
+    end,
+})
+
+Settings:AddButton({
+    Title = "Delete Config",
+    Callback = function()
+        if configs[selectedConfig] == nil then
+            return
+        end
+        configs[selectedConfig] = nil
+        selectedConfig = configNameList()[1]
+        configMeta.selected = selectedConfig
+        ConfigPicker:Refresh(configNameList(), selectedConfig)
+        saveConfigStore()
+        Window:Notify("Never", "Config deleted.", 3)
+    end,
+})
+
+local function applyConfig(name)
+    local data = configs[name]
+    if type(data) ~= "table" then
+        return
+    end
+    for key, value in pairs(data) do
+        local kind = type(value)
+        if kind == "number" or kind == "string" or kind == "boolean" then
+            State[key] = value
+        end
+    end
+    pcall(function()
+        NeverEngine:CancelMovement()
+    end)
+end
+
+Settings:AddButton({
+    Title = "Load Config",
+    Callback = function()
+        applyConfig(selectedConfig)
+        Window:Notify("Never", "Loaded config: " .. tostring(selectedConfig), 3)
+    end,
+})
+
+Settings:AddSpacer(10)
+
+local newConfigName = ""
+Settings:AddDropdown({
+    Title = "Create Config",
+    Options = { "Default", "Blue", "Red" },
+    Default = "Default",
+    Icons = false,
+    Callback = function(template)
+        local name = newConfigName
+        if name == "" then
+            name = template
+        end
+        configs[name] = snapshotState()
+        selectedConfig = name
+        configMeta.selected = name
+        ConfigPicker:Refresh(configNameList(), selectedConfig)
+        saveConfigStore()
+        Window:Notify("Never", "Created config: " .. tostring(name), 3)
+    end,
+})
+
+Settings:AddTextBox({
+    Title = "Config Name",
+    Default = "",
+    Callback = function(value)
+        newConfigName = tostring(value or "")
     end,
 })
 
@@ -2546,14 +2838,34 @@ local function setDisable3DRender(enabled)
     end
 end
 
-local SafetySec = ConfigTab:AddSection("Safety & Performance", "full", true)
-addToggle(SafetySec, "Disable Portal/Pit Touch", State.SafeZones, function(val)
+-- 6. Debug (Atlas layout: Debug left, Anti Lag right)
+local DebugTab = Window:AddTab("Debug", "⚑")
+local DebugSec = DebugTab:AddSection("Debug", "left", true)
+local DebugLabel = DebugSec:AddLabel("State loaded.")
+DebugSec:AddLabel("Version: Never " .. NEVER_VERSION)
+DebugSec:AddLabel("Toggle UI: RightShift")
+addToggle(DebugSec, "Fly", State.FlyEnabled, function(val)
+    State.FlyEnabled = val
+end, false)
+DebugSec:AddSlider({
+    Title = "Fly Speed",
+    Min = 20,
+    Max = 150,
+    Default = State.FlySpeed,
+    Callback = function(val)
+        State.FlySpeed = val
+    end,
+})
+local SysSec = DebugSec
+
+local AntiLag = DebugTab:AddSection("Anti Lag", "right", true)
+addToggle(AntiLag, "Disable Portal/Pit Touch", State.SafeZones, function(val)
     State.SafeZones = val
 end, false)
-addToggle(SafetySec, "Disable 3D Render", false, function(val)
+addToggle(AntiLag, "Disable 3D Render", false, function(val)
     setDisable3DRender(val)
 end, false)
-addToggle(SafetySec, "Hide Game ScreenGui", false, function(val)
+addToggle(AntiLag, "Hide Game ScreenGui", false, function(val)
     if LocalPlayer then
         local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
         local sg = pg and pg:FindFirstChild("ScreenGui")
@@ -2562,15 +2874,6 @@ addToggle(SafetySec, "Hide Game ScreenGui", false, function(val)
         end
     end
 end, false)
-
-local SysSec = ConfigTab:AddSection("System", "full", true)
-SysSec:AddLabel("Version: Never " .. NEVER_VERSION)
-SysSec:AddLabel("Toggle UI: RightShift")
-
--- 6. Debug
-local DebugTab = Window:AddTab("Debug", "⚑")
-local DebugSec = DebugTab:AddSection("Debug", "full", true)
-local DebugLabel = DebugSec:AddLabel("State loaded.")
 
 local statsRunning = true
 local function formatNum(n)
