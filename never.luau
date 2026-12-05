@@ -1,10 +1,10 @@
 --[=[
     Never — Bee Swarm Simulator Script
-    Version: V0.1
+    Version: V0.2
     Versioning: +0.0.1 for minor updates, +0.1 for major updates
 ]=]
 
-local NEVER_VERSION = "V0.1"
+local NEVER_VERSION = "V0.2"
 
 local NeverUI = (function()
 	local Players = game:GetService("Players")
@@ -1426,7 +1426,7 @@ end)()
 
 local NeverEngine = (function()
 	--[[
-	    Never V0.1 - Bee Swarm Simulator Core Engine
+	    Never V0.2 - Bee Swarm Simulator Core Engine
 	    Pure Roblox Luau | Janitor-style Cleanup | UI-Bindable State
 	]]
 
@@ -1439,24 +1439,53 @@ local NeverEngine = (function()
 
 	local LocalPlayer = Players.LocalPlayer
 
-	-- UI-Bindable State Table (defaults applied; can be mutated directly or replaced via Engine:SetState)
+	-- UI-Bindable State Table (defaults applied; mutate directly or bind via Engine:SetState)
 	local State = {
+	    -- Core Farming & Movement
 	    AutoFarm = false,
 	    AutoDig = false,
 	    SelectedField = "Sunflower Field",
 	    MovementMode = "Tween", -- "Tween" | "Walk"
 	    TweenSpeed = 65,
 
+	    -- Token Collection
 	    CollectTokens = true,
 	    PrioritizeTokenLinks = true,
 	    CollectStickers = true,
 
+	    -- Particle Farming
+	    FarmBubbles = false,
+	    FarmMarks = false,
+	    FarmPrecise = false,
+	    FarmFuzzBombs = false,
+	    FarmCoconuts = false,
+	    FarmShowers = false,
+	    FarmMeteorShowers = false,
+
+	    -- Hive & Conversion
+	    AutoConvert = false,
+	    ConvertBalloons = false,
+	    StandInPrecise = false,
+
+	    -- Hazard Avoidance
+	    AvoidViciousSpikes = true,
+	    AvoidWindSpinners = true,
+
+	    -- Combat
+	    KillVicious = false,
+	    KillWindy = false,
+	    KillCommando = false,
+	    KillCrab = false,
+
+	    -- World Objectives
+	    FarmSprouts = false,
+	    CollectHiddenStickers = false,
+
+	    -- Player Utilities
 	    WalkSpeedEnabled = false,
 	    WalkSpeed = 50,
-
 	    FlyEnabled = false,
 	    FlySpeed = 70,
-
 	    SafeZones = true,
 	}
 
@@ -1464,9 +1493,13 @@ local NeverEngine = (function()
 	local TOKEN_LINK_TEXTURE = "rbxassetid://1629547638"
 	local DEFAULT_FIELD_RADIUS = 45
 	local NEARBY_TOKEN_RADIUS = 32
-	local HAZARD_AVOID_RADIUS = 16
+	local VICIOUS_SPIKE_RADIUS = 8
+	local VICIOUS_SPIKE_LINGER = 2.0
+	local SPINNER_AVOID_RADIUS = 20
+	local WIND_AVOID_RADIUS = 22
 	local DIG_INTERVAL = 0.12
-	local WANDER_INTERVAL = 1.6
+	local WANDER_INTERVAL = 1.5
+	local HIVE_TOGGLE_COOLDOWN = 2.5
 
 	-- All 17 Bee Swarm Simulator fields with fallback CFrames
 	local FIELD_FALLBACKS: { [string]: CFrame } = {
@@ -1491,7 +1524,7 @@ local NeverEngine = (function()
 
 	-- Janitor-style Cleanup Manager
 	local Cleanup = {
-	    _items = {} :: { any },
+	    _items = {} :: { { item: any, method: string? } },
 	}
 
 	function Cleanup:Add(item: any, cleanupMethod: string?)
@@ -1544,10 +1577,16 @@ local NeverEngine = (function()
 	    _running = false,
 	    _isRespawning = false,
 	    _isMoving = false,
+	    _converting = false,
 	    _activeTween = nil :: Tween?,
 	    _moveGeneration = 0,
 	    _lastDigTime = 0,
 	    _lastWanderTime = 0,
+	    _lastHiveToggle = 0,
+	    _lastPollenSample = 0,
+	    _lastPollenTime = 0,
+	    _startTime = 0,
+	    _startHoney = 0,
 	    _defaultWalkSpeed = nil :: number?,
 	    _noclipParts = {} :: { [BasePart]: boolean },
 	    _safeZoneCache = {} :: { [BasePart]: boolean },
@@ -1555,6 +1594,8 @@ local NeverEngine = (function()
 	    _flyAttachment = nil :: Attachment?,
 	    _flyVelocity = nil :: LinearVelocity?,
 	    _flyOrientation = nil :: AlignOrientation?,
+	    _trackedSpikes = {} :: { [Instance]: Vector3 },
+	    _lingeringSpikes = {} :: { { pos: Vector3, expireAt: number } },
 	}
 
 	function Engine:SetState(newState: { [string]: any })
@@ -1562,7 +1603,7 @@ local NeverEngine = (function()
 	    self.State = newState
 	end
 
-	-- Character Helpers
+	-- Character & CoreStats Helpers
 	local function getCharacter(): Model?
 	    return LocalPlayer and LocalPlayer.Character or nil
 	end
@@ -1589,6 +1630,52 @@ local NeverEngine = (function()
 	        return hrp
 	    end
 	    return nil
+	end
+
+	local function getInstancePosition(obj: Instance): Vector3?
+	    if obj:IsA("BasePart") then
+	        return obj.Position
+	    elseif obj:IsA("Model") then
+	        if obj.PrimaryPart then
+	            return obj.PrimaryPart.Position
+	        end
+	        local part = obj:FindFirstChildWhichIsA("BasePart", true)
+	        if part then
+	            return part.Position
+	        end
+	    end
+	    return nil
+	end
+
+	local function getCoreStats(): (number, number, number)
+	    local coreStats = LocalPlayer and LocalPlayer:FindFirstChild("CoreStats")
+	    if not coreStats then
+	        return 0, 0, 0
+	    end
+
+	    local pollenVal = coreStats:FindFirstChild("Pollen")
+	    local capacityVal = coreStats:FindFirstChild("Capacity")
+	    local honeyVal = coreStats:FindFirstChild("Honey")
+
+	    local pollen = if pollenVal and (pollenVal:IsA("NumberValue") or pollenVal:IsA("IntValue")) then pollenVal.Value else 0
+	    local capacity = if capacityVal and (capacityVal:IsA("NumberValue") or capacityVal:IsA("IntValue")) then capacityVal.Value else 0
+	    local honey = if honeyVal and (honeyVal:IsA("NumberValue") or honeyVal:IsA("IntValue")) then honeyVal.Value else 0
+
+	    return pollen, capacity, honey
+	end
+
+	-- Live Stats Helper
+	function Engine:GetStats(): { uptimeSeconds: number, sessionHoney: number, honeyPerHour: number }
+	    local uptimeSeconds = if self._running and self._startTime > 0 then math.max(0, os.clock() - self._startTime) else 0
+	    local _, _, currentHoney = getCoreStats()
+	    local sessionHoney = if self._startTime > 0 then math.max(0, currentHoney - self._startHoney) else 0
+	    local honeyPerHour = if uptimeSeconds > 0 then (sessionHoney / uptimeSeconds) * 3600 else 0
+
+	    return {
+	        uptimeSeconds = uptimeSeconds,
+	        sessionHoney = sessionHoney,
+	        honeyPerHour = honeyPerHour,
+	    }
 	end
 
 	-- Noclip & Velocity Helpers
@@ -1678,12 +1765,10 @@ local NeverEngine = (function()
 	    local completed = false
 
 	    if mode == "Walk" then
-	        local finishedSignal = hum.MoveToFinished
 	        local reached = false
 	        local waitDone = false
 
-	        local conn: RBXScriptConnection
-	        conn = finishedSignal:Connect(function(didReach: boolean)
+	        local conn = hum.MoveToFinished:Connect(function(didReach: boolean)
 	            reached = didReach
 	            waitDone = true
 	        end)
@@ -1712,7 +1797,6 @@ local NeverEngine = (function()
 	        end
 	        completed = reached
 	    else
-	        -- Tween Mode with Noclip & Velocity Zeroing
 	        local speed = math.max(tonumber(State.TweenSpeed) or 65, 1)
 	        local distance = (hrp.Position - targetCFrame.Position).Magnitude
 
@@ -1728,8 +1812,7 @@ local NeverEngine = (function()
 	            self._activeTween = tween
 
 	            local tweenFinished = false
-	            local finishedConn: RBXScriptConnection
-	            finishedConn = tween.Completed:Connect(function(playbackState)
+	            local finishedConn = tween.Completed:Connect(function(playbackState)
 	                tweenFinished = true
 	                if playbackState == Enum.PlaybackState.Completed then
 	                    completed = true
@@ -1775,44 +1858,67 @@ local NeverEngine = (function()
 	    return completed
 	end
 
-	-- Hazard Avoidance Helper
-	local function getParticlePosition(obj: Instance): Vector3?
-	    if obj:IsA("BasePart") then
-	        return obj.Position
-	    elseif obj:IsA("Model") then
-	        local primary = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-	        if primary then
-	            return primary.Position
+	-- Hive Discovery & Auto-Convert Helpers
+	local function findPlayerHive(): (Instance?, Instance?, CFrame?)
+	    local hivePlatforms = Workspace:FindFirstChild("HivePlatforms")
+	    if not hivePlatforms then
+	        return nil, nil, nil
+	    end
+
+	    for _, platform in ipairs(hivePlatforms:GetChildren()) do
+	        local playerRef = platform:FindFirstChild("PlayerRef")
+	        if playerRef and playerRef:IsA("ObjectValue") and playerRef.Value == LocalPlayer then
+	            local hiveObj = platform:FindFirstChild("Hive")
+	            local hive: Instance? = if hiveObj and hiveObj:IsA("ObjectValue") then hiveObj.Value else hiveObj
+	            local spawnPos: CFrame? = nil
+
+	            if hive then
+	                local spawnVal = hive:FindFirstChild("SpawnPos")
+	                if spawnVal then
+	                    if spawnVal:IsA("CFrameValue") then
+	                        spawnPos = spawnVal.Value
+	                    elseif spawnVal:IsA("Vector3Value") then
+	                        spawnPos = CFrame.new(spawnVal.Value)
+	                    elseif spawnVal:IsA("BasePart") then
+	                        spawnPos = spawnVal.CFrame
+	                    end
+	                end
+	            end
+
+	            if not spawnPos then
+	                if platform:IsA("BasePart") then
+	                    spawnPos = platform.CFrame
+	                else
+	                    local pos = getInstancePosition(platform)
+	                    if pos then
+	                        spawnPos = CFrame.new(pos)
+	                    end
+	                end
+	            end
+
+	            return platform, hive, spawnPos
 	        end
 	    end
-	    return nil
+
+	    return nil, nil, nil
 	end
 
-	local function isPositionNearHazard(position: Vector3): boolean
-	    local particles = Workspace:FindFirstChild("Particles")
-	    if not particles then
+	local function hasActiveHiveBalloon(hivePos: Vector3): boolean
+	    local balloons = Workspace:FindFirstChild("Balloons")
+	    if not balloons then
+	        return false
+	    end
+	    local hiveBalloons = balloons:FindFirstChild("HiveBalloons")
+	    if not hiveBalloons then
 	        return false
 	    end
 
-	    for _, item in ipairs(particles:GetChildren()) do
-	        local isHazard = false
-
-	        if item.Name == "WarningDisk" and item:IsA("BasePart") then
-	            -- Vicious Bee spike warning disk
-	            if math.abs(item.Size.X - 10) < 0.5 then
-	                isHazard = true
-	            end
-	        elseif item.Name == "Spinner" or item.Name == "Gust" or item.Name == "TornadoInstance" then
-	            isHazard = true
-	        end
-
-	        if isHazard then
-	            local hazardPos = getParticlePosition(item)
-	            if hazardPos then
-	                local horizontalDist = Vector3.new(position.X - hazardPos.X, 0, position.Z - hazardPos.Z).Magnitude
-	                if horizontalDist <= HAZARD_AVOID_RADIUS then
-	                    return true
-	                end
+	    for _, balloon in ipairs(hiveBalloons:GetChildren()) do
+	        local pos = getInstancePosition(balloon)
+	        if pos then
+	            local flatDist = Vector3.new(pos.X - hivePos.X, 0, pos.Z - hivePos.Z).Magnitude
+	            if flatDist <= 35 then
+	                return true
 	            end
 	        end
 	    end
@@ -1820,15 +1926,145 @@ local NeverEngine = (function()
 	    return false
 	end
 
+	local function fireToggleHoneyMaking()
+	    local events = ReplicatedStorage:FindFirstChild("Events")
+	    local cmd = if events then events:FindFirstChild("PlayerHiveCommand") else nil
+	    if cmd and cmd:IsA("RemoteEvent") then
+	        pcall(function()
+	            cmd:FireServer("ToggleHoneyMaking")
+	        end)
+	    end
+	end
+
+	-- Particle Classifier & Spike Linger Tracker
+	type ParticleScanResult = {
+	    hazards: { { pos: Vector3, radius: number } },
+	    targets: { { pos: Vector3, priority: number, kind: string } },
+	}
+
+	local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): ParticleScanResult
+	    local result: ParticleScanResult = {
+	        hazards = {},
+	        targets = {},
+	    }
+
+	    local now = os.clock()
+	    local particles = Workspace:FindFirstChild("Particles")
+	    local seenSpikes: { [Instance]: boolean } = {}
+	    local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5 + 10
+
+	    if particles then
+	        for _, item in ipairs(particles:GetChildren()) do
+	            local pos = getInstancePosition(item)
+	            if not pos then
+	                continue
+	            end
+
+	            local name = item.Name
+	            local flatDistFromCenter = Vector3.new(pos.X - center.X, 0, pos.Z - center.Z).Magnitude
+	            local inFieldBounds = flatDistFromCenter <= fieldRadius and math.abs(pos.Y - center.Y) <= 35
+
+	            if name == "WarningDisk" and item:IsA("BasePart") then
+	                local sizeX = item.Size.X
+	                local brickColorName = item.BrickColor.Name
+
+	                if math.abs(sizeX - 10) < 0.5 then
+	                    -- Vicious spike hazard (track for 2s linger on removal)
+	                    seenSpikes[item] = true
+	                    Engine._trackedSpikes[item] = pos
+	                    if State.AvoidViciousSpikes then
+	                        table.insert(result.hazards, { pos = pos, radius = VICIOUS_SPIKE_RADIUS })
+	                    end
+	                elseif brickColorName == "Royal purple" then
+	                    if State.FarmMeteorShowers and inFieldBounds then
+	                        table.insert(result.targets, { pos = pos, priority = 850, kind = "Meteor" })
+	                    end
+	                elseif sizeX < 10 then
+	                    if State.FarmShowers and inFieldBounds then
+	                        table.insert(result.targets, { pos = pos, priority = 780, kind = "StarShower" })
+	                    end
+	                elseif sizeX > 20 and sizeX < 40 then
+	                    if State.FarmCoconuts and inFieldBounds then
+	                        table.insert(result.targets, { pos = pos, priority = 760, kind = "Coconut" })
+	                    end
+	                end
+	            elseif name == "Spinner" then
+	                if State.AvoidWindSpinners then
+	                    table.insert(result.hazards, { pos = pos, radius = SPINNER_AVOID_RADIUS })
+	                end
+	            elseif name == "Gust" or name == "TornadoInstance" then
+	                if State.AvoidWindSpinners then
+	                    table.insert(result.hazards, { pos = pos, radius = WIND_AVOID_RADIUS })
+	                end
+	            elseif name == "Crosshair" and inFieldBounds then
+	                if State.FarmPrecise or State.StandInPrecise then
+	                    local prio = if State.StandInPrecise then 950 else 720
+	                    table.insert(result.targets, { pos = pos, priority = prio, kind = "Precise" })
+	                end
+	            elseif name == "AreaRing" and inFieldBounds then
+	                if State.FarmMarks then
+	                    table.insert(result.targets, { pos = pos, priority = 620, kind = "Mark" })
+	                end
+	            elseif name == "Bubble" and inFieldBounds then
+	                if State.FarmBubbles then
+	                    table.insert(result.targets, { pos = pos, priority = 650, kind = "Bubble" })
+	                end
+	            elseif name == "DustBunnyInstance" and inFieldBounds then
+	                if State.FarmFuzzBombs then
+	                    table.insert(result.targets, { pos = pos, priority = 640, kind = "FuzzBomb" })
+	                end
+	            end
+	        end
+	    end
+
+	    -- Detect removed Vicious spikes -> add 2s linger zone
+	    for spikeInst, lastPos in pairs(Engine._trackedSpikes) do
+	        if not seenSpikes[spikeInst] or not spikeInst.Parent then
+	            Engine._trackedSpikes[spikeInst] = nil
+	            table.insert(Engine._lingeringSpikes, {
+	                pos = lastPos,
+	                expireAt = now + VICIOUS_SPIKE_LINGER,
+	            })
+	        end
+	    end
+
+	    -- Prune expired linger spikes and register active ones as hazards
+	    for i = #Engine._lingeringSpikes, 1, -1 do
+	        local entry = Engine._lingeringSpikes[i]
+	        if now >= entry.expireAt then
+	            table.remove(Engine._lingeringSpikes, i)
+	        elseif State.AvoidViciousSpikes then
+	            table.insert(result.hazards, { pos = entry.pos, radius = VICIOUS_SPIKE_RADIUS })
+	        end
+	    end
+
+	    return result
+	end
+
+	local function isPositionNearHazard(position: Vector3, hazards: { { pos: Vector3, radius: number } }): boolean
+	    for _, hazard in ipairs(hazards) do
+	        local flatDist = Vector3.new(position.X - hazard.pos.X, 0, position.Z - hazard.pos.Z).Magnitude
+	        if flatDist <= hazard.radius then
+	            return true
+	        end
+	    end
+	    return false
+	end
+
 	-- Token Collector Scanner
-	local function getBestToken(fieldCenter: Vector3, fieldSize: Vector3, playerPos: Vector3): BasePart?
+	local function getBestToken(
+	    fieldCenter: Vector3,
+	    fieldSize: Vector3,
+	    playerPos: Vector3,
+	    hazards: { { pos: Vector3, radius: number } }
+	): (BasePart?, number)
 	    if not State.CollectTokens then
-	        return nil
+	        return nil, -math.huge
 	    end
 
 	    local collectibles = Workspace:FindFirstChild("Collectibles")
 	    if not collectibles then
-	        return nil
+	        return nil, -math.huge
 	    end
 
 	    local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5 + 8
@@ -1850,12 +2086,12 @@ local NeverEngine = (function()
 	                    continue
 	                end
 
-	                if not isPositionNearHazard(tokenPos) then
+	                if not isPositionNearHazard(tokenPos, hazards) then
 	                    local frontDecal = child:FindFirstChild("FrontDecal")
 	                    local texture = if frontDecal and frontDecal:IsA("Decal") then frontDecal.Texture else ""
 	                    local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
 
-	                    local score = -distFromPlayer
+	                    local score = 400 - distFromPlayer
 	                    if isSticker and State.CollectStickers then
 	                        score += 500
 	                    end
@@ -1872,7 +2108,84 @@ local NeverEngine = (function()
 	        end
 	    end
 
-	    return bestToken
+	    return bestToken, bestScore
+	end
+
+	-- World Objectives: Sprouts, Hidden Stickers, Monsters
+	local function getActiveSproutPosition(): Vector3?
+	    if not State.FarmSprouts then
+	        return nil
+	    end
+	    local sprouts = Workspace:FindFirstChild("Sprouts")
+	    if not sprouts then
+	        return nil
+	    end
+
+	    for _, sprout in ipairs(sprouts:GetChildren()) do
+	        local pos = getInstancePosition(sprout)
+	        if pos then
+	            return pos
+	        end
+	    end
+	    return nil
+	end
+
+	local function getNearestHiddenSticker(playerPos: Vector3, hazards: { { pos: Vector3, radius: number } }): Vector3?
+	    if not State.CollectHiddenStickers then
+	        return nil
+	    end
+	    local hiddenStickers = Workspace:FindFirstChild("HiddenStickers")
+	    if not hiddenStickers then
+	        return nil
+	    end
+
+	    local bestPos: Vector3? = nil
+	    local bestDist = math.huge
+
+	    for _, sticker in ipairs(hiddenStickers:GetChildren()) do
+	        local pos = getInstancePosition(sticker)
+	        if pos and not isPositionNearHazard(pos, hazards) then
+	            local dist = (pos - playerPos).Magnitude
+	            if dist < bestDist then
+	                bestDist = dist
+	                bestPos = pos
+	            end
+	        end
+	    end
+
+	    return bestPos
+	end
+
+	local function getTargetMonsterOffset(): CFrame?
+	    local monsters = Workspace:FindFirstChild("Monsters")
+	    if not monsters then
+	        return nil
+	    end
+
+	    local checks: { { enabled: boolean, keyword: string, offset: Vector3 } } = {
+	        { enabled = State.KillVicious, keyword = "vicious", offset = Vector3.new(0, 14, 10) },
+	        { enabled = State.KillWindy, keyword = "windy", offset = Vector3.new(0, 12, 12) },
+	        { enabled = State.KillCommando, keyword = "commando", offset = Vector3.new(0, 10, 12) },
+	        { enabled = State.KillCrab, keyword = "coconut crab", offset = Vector3.new(0, 18, 16) },
+	    }
+
+	    for _, cfg in ipairs(checks) do
+	        if cfg.enabled then
+	            for _, mob in ipairs(monsters:GetChildren()) do
+	                if string.find(string.lower(mob.Name), cfg.keyword, 1, true) then
+	                    local mobHum = mob:FindFirstChildOfClass("Humanoid")
+	                    if not mobHum or mobHum.Health > 0 then
+	                        local mobPos = getInstancePosition(mob)
+	                        if mobPos then
+	                            return CFrame.new(mobPos + cfg.offset)
+	                        end
+	                    end
+	                end
+	            end
+	        end
+	    end
+
+	    return nil
 	end
 
 	-- SafeZones Helper
@@ -2061,12 +2374,14 @@ local NeverEngine = (function()
 	        hrp.AssemblyLinearVelocity = Vector3.zero
 	    end
 
-	    Engine._flyOrientation.CFrame = CFrame.lookAt(Vector3.zero, Vector3.new(forward.X, 0, forward.Z).Magnitude > 0.01 and Vector3.new(forward.X, 0, forward.Z) or hrp.CFrame.LookVector)
+	    local flatLook = Vector3.new(forward.X, 0, forward.Z)
+	    local lookDir = if flatLook.Magnitude > 0.01 then flatLook else hrp.CFrame.LookVector
+	    Engine._flyOrientation.CFrame = CFrame.lookAt(Vector3.zero, lookDir)
 	end
 
 	-- Auto-Dig Trigger
 	local function triggerAutoDig()
-	    if not State.AutoDig then
+	    if not State.AutoDig or Engine._converting then
 	        return
 	    end
 
@@ -2116,9 +2431,76 @@ local NeverEngine = (function()
 	    end
 	end
 
+	-- Non-blocking Move Dispatch
+	local function dispatchMove(targetCFrame: CFrame)
+	    task.spawn(function()
+	        if Engine._running and not Engine._isRespawning and not Engine._isMoving then
+	            Engine:MoveTo(targetCFrame)
+	        end
+	    end)
+	end
+
+	-- Auto-Convert Flow
+	local function stepAutoConvert(hrp: BasePart): boolean
+	    if not State.AutoConvert then
+	        Engine._converting = false
+	        return false
+	    end
+
+	    local pollen, capacity = getCoreStats()
+	    local isFull = capacity > 0 and pollen >= (capacity * 0.99)
+
+	    if not Engine._converting then
+	        if isFull then
+	            Engine._converting = true
+	            Engine._lastPollenSample = pollen
+	            Engine._lastPollenTime = os.clock()
+	            Engine._lastHiveToggle = 0
+	            Engine:CancelMovement()
+	        else
+	            return false
+	        end
+	    end
+
+	    local _, _, spawnPos = findPlayerHive()
+	    if not spawnPos then
+	        Engine._converting = false
+	        return false
+	    end
+
+	    local balloonPending = State.ConvertBalloons and hasActiveHiveBalloon(spawnPos.Position)
+	    if pollen <= 0 and not balloonPending then
+	        Engine._converting = false
+	        return false
+	    end
+
+	    local hiveTarget = spawnPos * CFrame.new(0, 4, 0)
+	    local distToHive = (hrp.Position - hiveTarget.Position).Magnitude
+
+	    if distToHive > 6 then
+	        if not Engine._isMoving then
+	            dispatchMove(hiveTarget)
+	        end
+	        return true
+	    end
+
+	    local now = os.clock()
+	    if pollen < Engine._lastPollenSample then
+	        Engine._lastPollenSample = pollen
+	        Engine._lastPollenTime = now
+	    elseif (now - Engine._lastPollenTime >= HIVE_TOGGLE_COOLDOWN) and (now - Engine._lastHiveToggle >= HIVE_TOGGLE_COOLDOWN) then
+	        Engine._lastHiveToggle = now
+	        Engine._lastPollenTime = now
+	        fireToggleHoneyMaking()
+	    end
+
+	    return true
+	end
+
 	-- Auto-Farm Step (non-blocking dispatch from Heartbeat)
 	local function stepAutoFarm()
-	    if not State.AutoFarm or Engine._isRespawning or Engine._isMoving then
+	    if not State.AutoFarm or Engine._isRespawning then
+	        Engine._converting = false
 	        return
 	    end
 
@@ -2127,53 +2509,112 @@ local NeverEngine = (function()
 	        return
 	    end
 
+	    -- 1. Auto-Convert Priority
+	    if stepAutoConvert(hrp) then
+	        return
+	    end
+
+	    if Engine._isMoving then
+	        return
+	    end
+
+	    -- Determine active farming center & bounds (Sprout override or SelectedField)
 	    local fieldName = State.SelectedField or "Sunflower Field"
 	    local fieldCFrame, fieldSize = getFieldData(fieldName)
+	    local sproutPos = getActiveSproutPosition()
+	    if sproutPos then
+	        fieldCFrame = CFrame.new(sproutPos.X, sproutPos.Y + 3.5, sproutPos.Z)
+	        fieldSize = Vector3.new(60, 10, 60)
+	    end
+
+	    -- Always update particles & hazard linger tracking
+	    local particleScan = updateAndClassifyParticles(fieldCFrame.Position, fieldSize)
+
+	    -- 2. Monster Combat Priority
+	    local monsterTarget = getTargetMonsterOffset()
+	    if monsterTarget then
+	        if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
+	            if (hrp.Position - monsterTarget.Position).Magnitude > 6 then
+	                dispatchMove(monsterTarget)
+	            end
+	            return
+	        end
+	    end
+
+	    -- 3. Hidden Stickers Priority
+	    local hiddenStickerPos = getNearestHiddenSticker(hrp.Position, particleScan.hazards)
+	    if hiddenStickerPos then
+	        dispatchMove(CFrame.new(hiddenStickerPos + Vector3.new(0, 3, 0)))
+	        return
+	    end
+
+	    -- 4. Escape active hazard if player is standing inside one
+	    if isPositionNearHazard(hrp.Position, particleScan.hazards) then
+	        local halfX = math.max((fieldSize.X * 0.5) - 6, 8)
+	        local halfZ = math.max((fieldSize.Z * 0.5) - 6, 8)
+	        for _ = 1, 8 do
+	            local escapePos = Vector3.new(
+	                fieldCFrame.Position.X + (math.random() * 2 - 1) * halfX,
+	                fieldCFrame.Position.Y,
+	                fieldCFrame.Position.Z + (math.random() * 2 - 1) * halfZ
+	            )
+	            if not isPositionNearHazard(escapePos, particleScan.hazards) then
+	                dispatchMove(CFrame.new(escapePos))
+	                return
+	            end
+	        end
+	    end
+
+	    -- 5. Move to active field / sprout if outside bounds
 	    local horizontalDistToField = Vector3.new(hrp.Position.X - fieldCFrame.Position.X, 0, hrp.Position.Z - fieldCFrame.Position.Z).Magnitude
 	    local verticalDistToField = math.abs(hrp.Position.Y - fieldCFrame.Position.Y)
 	    local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5
 
-	    -- 1. Move to selected field if outside field bounds
-	    if horizontalDistToField > fieldRadius + 5 or verticalDistToField > 22 then
-	        task.spawn(function()
-	            if Engine._running and State.AutoFarm and not Engine._isMoving then
-	                Engine:MoveTo(fieldCFrame)
-	            end
-	        end)
+	    if horizontalDistToField > fieldRadius + 5 or verticalDistToField > 24 then
+	        dispatchMove(fieldCFrame)
 	        return
 	    end
 
-	    -- 2. Collect nearby / prioritized tokens
-	    local targetToken = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position)
-	    if targetToken and targetToken.Parent then
-	        local targetCF = CFrame.new(targetToken.Position.X, fieldCFrame.Position.Y, targetToken.Position.Z)
-	        task.spawn(function()
-	            if Engine._running and State.AutoFarm and not Engine._isMoving then
-	                Engine:MoveTo(targetCF)
+	    -- 6. Collect best Token or Particle Target inside field
+	    local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards)
+	    local bestParticlePos: Vector3? = nil
+	    local bestParticleScore = -math.huge
+
+	    for _, pTarget in ipairs(particleScan.targets) do
+	        if not isPositionNearHazard(pTarget.pos, particleScan.hazards) then
+	            local dist = (pTarget.pos - hrp.Position).Magnitude
+	            local score = pTarget.priority - dist
+	            if score > bestParticleScore then
+	                bestParticleScore = score
+	                bestParticlePos = pTarget.pos
 	            end
-	        end)
+	        end
+	    end
+
+	    if bestToken and bestToken.Parent and tokenScore >= bestParticleScore then
+	        dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z))
+	        return
+	    elseif bestParticlePos then
+	        if (hrp.Position - bestParticlePos).Magnitude > 3.5 then
+	            dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
+	        end
 	        return
 	    end
 
-	    -- 3. Wander within field bounds when idle
+	    -- 7. Wander within field bounds when idle
 	    local now = os.clock()
 	    if now - Engine._lastWanderTime >= WANDER_INTERVAL then
 	        Engine._lastWanderTime = now
 	        local halfX = math.max((fieldSize.X * 0.5) - 6, 6)
 	        local halfZ = math.max((fieldSize.Z * 0.5) - 6, 6)
 
-	        for _ = 1, 5 do
+	        for _ = 1, 6 do
 	            local offsetX = (math.random() * 2 - 1) * halfX
 	            local offsetZ = (math.random() * 2 - 1) * halfZ
 	            local wanderPos = Vector3.new(fieldCFrame.Position.X + offsetX, fieldCFrame.Position.Y, fieldCFrame.Position.Z + offsetZ)
 
-	            if not isPositionNearHazard(wanderPos) then
-	                local wanderCF = CFrame.new(wanderPos)
-	                task.spawn(function()
-	                    if Engine._running and State.AutoFarm and not Engine._isMoving then
-	                        Engine:MoveTo(wanderCF)
-	                    end
-	                end)
+	            if not isPositionNearHazard(wanderPos, particleScan.hazards) then
+	                dispatchMove(CFrame.new(wanderPos))
 	                break
 	            end
 	        end
@@ -2194,6 +2635,7 @@ local NeverEngine = (function()
 
 	    Cleanup:AddConnection(humanoid.Died:Connect(function()
 	        Engine._isRespawning = true
+	        Engine._converting = false
 	        Engine:CancelMovement()
 	        destroyFlyConstraints()
 
@@ -2214,7 +2656,12 @@ local NeverEngine = (function()
 	    end
 	    self._running = true
 	    self._isRespawning = false
+	    self._converting = false
 	    self._safeZonesApplied = nil
+
+	    local _, _, initialHoney = getCoreStats()
+	    self._startTime = os.clock()
+	    self._startHoney = initialHoney
 
 	    if LocalPlayer.Character then
 	        task.spawn(bindCharacter, LocalPlayer.Character)
@@ -2245,10 +2692,14 @@ local NeverEngine = (function()
 	    end
 	    self._running = false
 	    self._isRespawning = false
+	    self._converting = false
 
 	    self:CancelMovement()
 	    destroyFlyConstraints()
 	    updateSafeZones(false)
+
+	    table.clear(self._trackedSpikes)
+	    table.clear(self._lingeringSpikes)
 
 	    local hum = getHumanoid()
 	    if hum and self._defaultWalkSpeed then
@@ -2263,8 +2714,12 @@ local NeverEngine = (function()
 end)()
 
 -- ============================================================================
--- UI Wiring (Never V0.1)
+-- UI Wiring (Never V0.2 — Atlas BSS Style & Naming)
 -- ============================================================================
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
 
 local State = NeverEngine.State
 
@@ -2273,12 +2728,12 @@ local Window = NeverUI:CreateWindow({
     Version = NEVER_VERSION,
 })
 
--- 1. Farm Tab
-local FarmTab = Window:AddTab("Farm")
+-- 1. Autofarm Tab
+local AutofarmTab = Window:AddTab("Autofarm")
 
-local AutoFarmSec = FarmTab:AddSection("Auto-Farm")
-AutoFarmSec:AddToggle({
-    Title = "Auto-Farm",
+local AutofarmSec = AutofarmTab:AddSection("Autofarm")
+AutofarmSec:AddToggle({
+    Title = "Enabled",
     Default = State.AutoFarm,
     Callback = function(val)
         State.AutoFarm = val
@@ -2287,14 +2742,7 @@ AutoFarmSec:AddToggle({
         end
     end,
 })
-AutoFarmSec:AddToggle({
-    Title = "Auto-Dig",
-    Default = State.AutoDig,
-    Callback = function(val)
-        State.AutoDig = val
-    end,
-})
-AutoFarmSec:AddDropdown({
+AutofarmSec:AddDropdown({
     Title = "Field",
     Options = {
         "Sunflower Field",
@@ -2321,8 +2769,15 @@ AutoFarmSec:AddDropdown({
         NeverEngine:CancelMovement()
     end,
 })
-AutoFarmSec:AddDropdown({
-    Title = "Movement Mode",
+AutofarmSec:AddToggle({
+    Title = "Auto Dig",
+    Default = State.AutoDig,
+    Callback = function(val)
+        State.AutoDig = val
+    end,
+})
+AutofarmSec:AddDropdown({
+    Title = "Movement",
     Options = { "Tween", "Walk" },
     Default = State.MovementMode,
     Callback = function(val)
@@ -2330,8 +2785,8 @@ AutoFarmSec:AddDropdown({
         NeverEngine:CancelMovement()
     end,
 })
-AutoFarmSec:AddSlider({
-    Title = "Tween Speed",
+AutofarmSec:AddSlider({
+    Title = "Tween Speed (Fly)",
     Min = 25,
     Max = 120,
     Default = State.TweenSpeed,
@@ -2340,7 +2795,7 @@ AutoFarmSec:AddSlider({
     end,
 })
 
-local TokensSec = FarmTab:AddSection("Tokens & Collectibles")
+local TokensSec = AutofarmTab:AddSection("Tokens & Collectibles")
 TokensSec:AddToggle({
     Title = "Collect Tokens",
     Default = State.CollectTokens,
@@ -2362,8 +2817,151 @@ TokensSec:AddToggle({
         State.CollectStickers = val
     end,
 })
+TokensSec:AddToggle({
+    Title = "Farm Bubbles",
+    Default = State.FarmBubbles,
+    Callback = function(val)
+        State.FarmBubbles = val
+    end,
+})
+TokensSec:AddToggle({
+    Title = "Farm Marks",
+    Default = State.FarmMarks,
+    Callback = function(val)
+        State.FarmMarks = val
+    end,
+})
+TokensSec:AddToggle({
+    Title = "Farm Precise",
+    Default = State.FarmPrecise,
+    Callback = function(val)
+        State.FarmPrecise = val
+    end,
+})
+TokensSec:AddToggle({
+    Title = "Farm Fuzz Bombs",
+    Default = State.FarmFuzzBombs,
+    Callback = function(val)
+        State.FarmFuzzBombs = val
+    end,
+})
+TokensSec:AddToggle({
+    Title = "Farm Coconuts",
+    Default = State.FarmCoconuts,
+    Callback = function(val)
+        State.FarmCoconuts = val
+    end,
+})
+TokensSec:AddToggle({
+    Title = "Farm Showers",
+    Default = State.FarmShowers,
+    Callback = function(val)
+        State.FarmShowers = val
+    end,
+})
+TokensSec:AddToggle({
+    Title = "Farm Meteor Showers",
+    Default = State.FarmMeteorShowers,
+    Callback = function(val)
+        State.FarmMeteorShowers = val
+    end,
+})
 
--- 2. Player Tab
+local ConvertSec = AutofarmTab:AddSection("Convert & Hive")
+ConvertSec:AddToggle({
+    Title = "Auto Convert",
+    Default = State.AutoConvert,
+    Callback = function(val)
+        State.AutoConvert = val
+    end,
+})
+ConvertSec:AddToggle({
+    Title = "Convert Balloons",
+    Default = State.ConvertBalloons,
+    Callback = function(val)
+        State.ConvertBalloons = val
+    end,
+})
+ConvertSec:AddToggle({
+    Title = "Stand In Precise",
+    Default = State.StandInPrecise,
+    Callback = function(val)
+        State.StandInPrecise = val
+    end,
+})
+
+-- 2. Combat Tab
+local CombatTab = Window:AddTab("Combat")
+
+local MobsSec = CombatTab:AddSection("Mobs & Avoidance")
+MobsSec:AddToggle({
+    Title = "Avoid Vicious Spikes",
+    Default = State.AvoidViciousSpikes,
+    Callback = function(val)
+        State.AvoidViciousSpikes = val
+    end,
+})
+MobsSec:AddToggle({
+    Title = "Avoid Wind / Spinners",
+    Default = State.AvoidWindSpinners,
+    Callback = function(val)
+        State.AvoidWindSpinners = val
+    end,
+})
+MobsSec:AddToggle({
+    Title = "Kill Vicious",
+    Default = State.KillVicious,
+    Callback = function(val)
+        State.KillVicious = val
+    end,
+})
+MobsSec:AddToggle({
+    Title = "Kill Windy",
+    Default = State.KillWindy,
+    Callback = function(val)
+        State.KillWindy = val
+    end,
+})
+MobsSec:AddToggle({
+    Title = "Kill Commando",
+    Default = State.KillCommando,
+    Callback = function(val)
+        State.KillCommando = val
+    end,
+})
+MobsSec:AddToggle({
+    Title = "Kill Coconut Crab",
+    Default = State.KillCrab,
+    Callback = function(val)
+        State.KillCrab = val
+    end,
+})
+
+-- 3. Toys & Stats Tab
+local WorldTab = Window:AddTab("World & Stats")
+
+local StatsSec = WorldTab:AddSection("Stats")
+local UptimeLabel = StatsSec:AddLabel("Uptime: 00:00:00")
+local HoneyLabel = StatsSec:AddLabel("Session Honey: 0")
+local HphLabel = StatsSec:AddLabel("Honey per Hour: 0")
+
+local SproutsSec = WorldTab:AddSection("Sprouts & Collectibles")
+SproutsSec:AddToggle({
+    Title = "Farm Sprouts",
+    Default = State.FarmSprouts,
+    Callback = function(val)
+        State.FarmSprouts = val
+    end,
+})
+SproutsSec:AddToggle({
+    Title = "Collect Hidden Stickers",
+    Default = State.CollectHiddenStickers,
+    Callback = function(val)
+        State.CollectHiddenStickers = val
+    end,
+})
+
+-- 4. Player Tab
 local PlayerTab = Window:AddTab("Player")
 
 local MovementSec = PlayerTab:AddSection("Movement")
@@ -2400,10 +2998,38 @@ MovementSec:AddSlider({
     end,
 })
 
--- 3. Config Tab
+-- 5. Config Tab
 local ConfigTab = Window:AddTab("Config")
 
-local SafetySec = ConfigTab:AddSection("Safety & System")
+local blackOverlayGui = nil
+local function setDisable3DRender(enabled)
+    if enabled then
+        if not blackOverlayGui then
+            local sg = Instance.new("ScreenGui")
+            sg.Name = "Never3DRenderOff"
+            sg.ResetOnSpawn = false
+            sg.IgnoreGuiInset = true
+            sg.DisplayOrder = -1
+            local f = Instance.new("Frame")
+            f.Size = UDim2.new(1, 0, 1, 0)
+            f.BackgroundColor3 = Color3.new(0, 0, 0)
+            f.BorderSizePixel = 0
+            f.ZIndex = 0
+            f.Parent = sg
+            local ok = pcall(function() sg.Parent = CoreGui end)
+            if not ok and LocalPlayer then
+                local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                if pg then sg.Parent = pg end
+            end
+            blackOverlayGui = sg
+        end
+        blackOverlayGui.Enabled = true
+    elseif blackOverlayGui then
+        blackOverlayGui.Enabled = false
+    end
+end
+
+local SafetySec = ConfigTab:AddSection("Safety & Performance")
 SafetySec:AddToggle({
     Title = "Disable Portal/Pit Touch",
     Default = State.SafeZones,
@@ -2411,15 +3037,69 @@ SafetySec:AddToggle({
         State.SafeZones = val
     end,
 })
-SafetySec:AddLabel("Version: Never " .. NEVER_VERSION)
-SafetySec:AddLabel("Toggle UI: RightShift")
-SafetySec:AddButton({
+SafetySec:AddToggle({
+    Title = "Disable 3D Render",
+    Default = false,
+    Callback = function(val)
+        setDisable3DRender(val)
+    end,
+})
+SafetySec:AddToggle({
+    Title = "Hide Game ScreenGui",
+    Default = false,
+    Callback = function(val)
+        if LocalPlayer then
+            local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            local sg = pg and pg:FindFirstChild("ScreenGui")
+            if sg and sg:IsA("ScreenGui") then
+                sg.Enabled = not val
+            end
+        end
+    end,
+})
+
+local SysSec = ConfigTab:AddSection("System")
+SysSec:AddLabel("Version: Never " .. NEVER_VERSION)
+SysSec:AddLabel("Toggle UI: RightShift")
+
+local statsRunning = true
+local function formatNum(n)
+    local rounded = math.floor(n + 0.5)
+    local s = tostring(rounded)
+    local k
+    while true do
+        s, k = string.gsub(s, "^(-?%d+)(%d%d%d)", "%1,%2")
+        if k == 0 then break end
+    end
+    return s
+end
+
+task.spawn(function()
+    while statsRunning do
+        local st = NeverEngine:GetStats()
+        local sec = math.floor(st.uptimeSeconds or 0)
+        local h = math.floor(sec / 3600)
+        local m = math.floor((sec % 3600) / 60)
+        local s = sec % 60
+        UptimeLabel:Set(string.format("Uptime: %02d:%02d:%02d", h, m, s))
+        HoneyLabel:Set("Session Honey: " .. formatNum(st.sessionHoney or 0))
+        HphLabel:Set("Honey per Hour: " .. formatNum(st.honeyPerHour or 0))
+        task.wait(1)
+    end
+end)
+
+SysSec:AddButton({
     Title = "Unload Never",
     Callback = function()
+        statsRunning = false
+        if blackOverlayGui then
+            pcall(function() blackOverlayGui:Destroy() end)
+            blackOverlayGui = nil
+        end
         NeverEngine:Stop()
         Window:Destroy()
     end,
 })
 
 NeverEngine:Start()
-Window:Notify("Never " .. NEVER_VERSION, "Loaded Bee Swarm Simulator suite.", 4)
+Window:Notify("Never " .. NEVER_VERSION, "Loaded Atlas-style BSS suite.", 4)
