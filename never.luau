@@ -2252,7 +2252,7 @@ local function stepAutoFarm()
     local field2 = State.Field2
     local field3 = State.Field3
     local rotateInterval = tonumber(State.FieldInterval) or 10
-    if rotateInterval > 0 and (field2 and field2 ~= "None" or field3 and field3 ~= "None") then
+    if State.FarmMultipleFields and rotateInterval > 0 and ((field2 and field2 ~= "None") or (field3 and field3 ~= "None")) then
         local now = os.clock()
         if not Engine._fieldRotateAt then
             Engine._fieldRotateAt = now + rotateInterval * 60
@@ -2261,6 +2261,9 @@ local function stepAutoFarm()
             Engine._fieldIndex = (Engine._fieldIndex or 1) + 1
             Engine._fieldRotateAt = now + rotateInterval * 60
         end
+    else
+        Engine._fieldIndex = 1
+        Engine._fieldRotateAt = nil
     end
     local fieldName = State.SelectedField or "Sunflower Field"
     if Engine._fieldIndex == 2 and field2 and field2 ~= "None" then
@@ -2494,6 +2497,7 @@ local HomeTab = Window:AddTab("Home", "⌂")
 local HomeSec = HomeTab:AddSection("Home", "full", true)
 local UptimeLabel = HomeSec:AddLabel("Uptime: 00:00:00")
 local ServerUptimeLabel = HomeSec:AddLabel("Server Uptime: 00:00:00")
+HomeSec:AddSpacer(20)
 local HoneyLabel = HomeSec:AddLabel("Session Honey: 0")
 local HphLabel = HomeSec:AddLabel("Honey per Hour: 0")
 
@@ -3282,34 +3286,88 @@ local function setDisable3DRender(enabled)
     end
 end
 
--- 6. Debug (Atlas layout: Debug left, Anti Lag right)
+-- 6. Debug (rebuilt 1:1 from atlas_ui_dump_latest.json)
+local hidePlayerConns = {}
+
+local function setPlayerHidden(plr, enabled)
+    local char = plr.Character
+    if not char then
+        return
+    end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            pcall(function()
+                part.LocalTransparencyModifier = enabled and 1 or 0
+            end)
+        end
+    end
+end
+
+local function setHideOtherPlayers(enabled)
+    for _, conn in ipairs(hidePlayerConns) do
+        conn:Disconnect()
+    end
+    hidePlayerConns = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            setPlayerHidden(plr, enabled)
+            if enabled then
+                table.insert(hidePlayerConns, plr.CharacterAdded:Connect(function()
+                    task.defer(setPlayerHidden, plr, true)
+                end))
+            end
+        end
+    end
+end
+
 local DebugTab = Window:AddTab("Debug", "⚑")
+
 local DebugSec = DebugTab:AddSection("Debug", "left", true)
-local DebugLabel = DebugSec:AddLabel("State loaded.")
-DebugSec:AddLabel("Version: Never " .. NEVER_VERSION)
-DebugSec:AddLabel("Toggle UI: RightShift")
-addToggle(DebugSec, "Fly", State.FlyEnabled, function(val)
-    State.FlyEnabled = val
-end, false)
-DebugSec:AddSlider({
-    Title = "Fly Speed",
-    Min = 20,
-    Max = 150,
-    Default = State.FlySpeed,
-    Callback = function(val)
-        State.FlySpeed = val
-    end,
+flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, true)
+flagToggle(DebugSec, "Farm Multiple Fields", "FarmMultipleFields", false)
+flagToggle(DebugSec, "Mobile Toggle Button", "MobileToggleButton", false)
+flagToggle(DebugSec, "Show Atlas Console", "ShowConsole", false)
+flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, true)
+
+local Detected = DebugTab:AddSection("Detected Features", "left", true)
+Detected:AddLabel("Use this at your own risk")
+flagToggle(Detected, "Run without autofarm", "RunWithoutAutofarm", false)
+flagToggle(Detected, "Fast Shower Tween", "FastShowerTween", false)
+flagToggle(Detected, "Fast Coconut Tween", "FastCoconutTween", false)
+flagToggle(Detected, "Fast Tween To Rares", "FastTweenToRares", false)
+Detected:AddDropdown({
+    Title = "Rares List",
+    Options = {
+        "Blue Extract", "Caustic Wax", "Cloud Vial", "Diamond Egg", "Enzymes",
+        "Gifted Diamond Egg", "Gifted Gold Egg", "Gifted Mythic Egg", "Gingerbread Bear",
+        "Glitter", "Glue", "Gold Egg", "Loaded Dice", "Magic Bean", "Marshmallow Bee",
+        "Mythic Egg", "Neonberry", "Oil", "Purple Potion", "Red Extract", "Star Egg",
+        "Star Jelly", "Star Treat", "Sticker", "Super Smoothie", "Swirled Wax",
+        "Tropical Drink", "Turpentine",
+    },
+    Width = 200,
+    Multi = true,
+    Icons = false,
 })
-local SysSec = DebugSec
 
 local AntiLag = DebugTab:AddSection("Anti Lag", "right", true)
-addToggle(AntiLag, "Disable Portal/Pit Touch", State.SafeZones, function(val)
-    State.SafeZones = val
-end, false)
-addToggle(AntiLag, "Disable 3D Render", false, function(val)
+flagToggle(AntiLag, "Hide Tokens", "HideTokens", false)
+flagToggle(AntiLag, "Hide Particles", "HideParticles", false)
+flagToggle(AntiLag, "Hide Precise Targets", "HidePreciseTargets", false)
+flagToggle(AntiLag, "Hide Duped Tokens", "HideDupedTokens", false)
+flagToggle(AntiLag, "Hide Marks", "HideMarks", false)
+flagToggle(AntiLag, "Hide Bees", "HideBees", false)
+flagToggle(AntiLag, "Hide Flowers", "HideFlowers", false)
+flagToggle(AntiLag, "Destroy Balloons", "DestroyBalloons", false)
+flagToggle(AntiLag, "Destroy Textures", "DestroyTextures", false)
+flagToggle(AntiLag, "Destroy Decorations", "DestroyDecorations", false)
+addToggle(AntiLag, "Disable 3D Rendering", false, function(val)
     setDisable3DRender(val)
 end, false)
-addToggle(AntiLag, "Hide Game ScreenGui", false, function(val)
+addToggle(AntiLag, "Hide Other Players", false, function(val)
+    setHideOtherPlayers(val)
+end, false)
+addToggle(AntiLag, "Hide BSS UI", false, function(val)
     if LocalPlayer then
         local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
         local sg = pg and pg:FindFirstChild("ScreenGui")
@@ -3318,6 +3376,7 @@ addToggle(AntiLag, "Hide Game ScreenGui", false, function(val)
         end
     end
 end, false)
+flagToggle(AntiLag, "Anti Lag", "AntiLag", false)
 
 local statsRunning = true
 local function formatNum(n)
@@ -3363,21 +3422,8 @@ stopEverything = function()
         toggle:Set(false)
     end
     NeverEngine:CancelMovement()
-    DebugLabel:Set("Stop Everything: all farm and combat features disabled.")
+    Window:Notify("Never", "Stop Everything: all farm and combat features disabled.", 3)
 end
-
-SysSec:AddButton({
-    Title = "Unload Never",
-    Callback = function()
-        statsRunning = false
-        if blackOverlayGui then
-            pcall(function() blackOverlayGui:Destroy() end)
-            blackOverlayGui = nil
-        end
-        NeverEngine:Stop()
-        Window:Destroy()
-    end,
-})
 
 NeverEngine:Start()
 Window:Notify("Never " .. NEVER_VERSION, "Atlas v1.0 style UI loaded.", 4)
