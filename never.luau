@@ -2786,6 +2786,23 @@ local function firePlayerActive(activeName: string)
     end
 end
 
+local function isCurrentlyMakingHoney(): boolean
+    local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    if not sg then
+        return false
+    end
+    for _, desc in ipairs(sg:GetDescendants()) do
+        if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
+            local t = desc.Text
+            if type(t) == "string" and string.find(t, "Stop Making Honey", 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- Auto-Convert Flow
 local function stepAutoConvert(hrp: BasePart): boolean
     local pollen, capacity = getCoreStats()
@@ -2843,7 +2860,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
             Engine._lastPollenSample = pollen
             Engine._lastPollenTime = os.clock()
             Engine._lastHiveToggle = 0
-            Engine._toggleAttempts = 0
+            Engine._hiveToggleFired = false
             Engine._convertWaitUntil = nil
             Engine:CancelMovement()
             if State.ResetWhenConverting then
@@ -2886,6 +2903,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
     local distToHive = (hrp.Position - hiveTarget.Position).Magnitude
 
     if distToHive > 6 then
+        Engine._hiveToggleFired = false
         if not Engine._isMoving then
             dispatchMove(hiveTarget)
         end
@@ -2893,19 +2911,26 @@ local function stepAutoConvert(hrp: BasePart): boolean
     end
 
     local now = os.clock()
+    if not Engine._hiveToggleFired then
+        Engine._hiveToggleFired = true
+        Engine._lastPollenSample = pollen
+        Engine._lastPollenTime = now
+        if not isCurrentlyMakingHoney() then
+            fireToggleHoneyMaking()
+        end
+        return true
+    end
+
     if pollen < Engine._lastPollenSample then
         Engine._lastPollenSample = pollen
         Engine._lastPollenTime = now
-        Engine._toggleAttempts = 0
-    elseif (now - Engine._lastPollenTime >= 1.5) then
-        if (Engine._toggleAttempts or 0) < 2 then
-            Engine._toggleAttempts = (Engine._toggleAttempts or 0) + 1
+    elseif (now - Engine._lastPollenTime >= 5.0) and (now - (Engine._lastHiveToggle or 0) >= 5.0) then
+        if not isCurrentlyMakingHoney() then
+            Engine._lastHiveToggle = now
             Engine._lastPollenTime = now
             fireToggleHoneyMaking()
         else
-            Engine._converting = false
-            Engine._convertRetryAt = now + 3
-            return false
+            Engine._lastPollenTime = now
         end
     end
 
