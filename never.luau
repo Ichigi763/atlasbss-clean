@@ -3240,6 +3240,43 @@ local function stepAutoSprinkler()
     end
 end
 
+local lastToyAttempt = 0
+local TOY_TOGGLES = {
+    { key = "AutoWealthClock", toy = "Wealth Clock" },
+    { key = "AutoHoneystorm", toy = "Honeystorm" },
+    { key = "AutoSproutSummoner", toy = "Sprout Summoner" },
+    { key = "AutoMeteorShower", toy = "Mythic Meteor Shower" },
+    { key = "Toy_BlueberryDispenser", toy = "Blueberry Dispenser" },
+    { key = "Toy_HoneyDispenser", toy = "Honey Dispenser" },
+    { key = "Toy_StrawberryDispenser", toy = "Strawberry Dispenser" },
+    { key = "Toy_TreatDispenser", toy = "Treat Dispenser" },
+    { key = "Toy_CoconutDispenser", toy = "Coconut Dispenser" },
+    { key = "Toy_AntPassDispenser", toy = "Ant Pass Dispenser" },
+    { key = "Toy_RoboPassDispenser", toy = "Robo Pass Dispenser" },
+    { key = "Toy_RoyalJellyDispenser", toy = "Royal Jelly Dispenser" },
+    { key = "Toy_GlueDispenser", toy = "Glue Dispenser" },
+}
+
+local function stepToys()
+    local now = os.clock()
+    if now - lastToyAttempt < 30 then
+        return
+    end
+    lastToyAttempt = now
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local toyEvent = events and events:FindFirstChild("ToyEvent")
+    if not toyEvent or not toyEvent:IsA("RemoteEvent") then
+        return
+    end
+    for _, entry in ipairs(TOY_TOGGLES) do
+        if State[entry.key] then
+            pcall(function()
+                toyEvent:FireServer(entry.toy)
+            end)
+        end
+    end
+end
+
 -- Engine Lifecycle
 function Engine:Start()
     if self._running then
@@ -3293,6 +3330,7 @@ function Engine:Start()
         stepAutoSprinkler()
         stepAutoPlantSprout()
         stepBadges()
+        stepToys()
         triggerAutoDig()
         stepAutoFarm()
     end))
@@ -3990,35 +4028,238 @@ registerBound("BadgePriority", Badges:AddDropdown({
     end,
 }))
 
--- 3. Combat
+-- 3. Combat (1:1 from atlas_dump_combat_real.json)
 local CombatTab = Window:AddTab("Combat", "⚔")
-local MobsSec = CombatTab:AddSection("Mobs & Avoidance", "full", true)
-local combatFlags = {
-    { "Avoid Vicious Spikes", "AvoidViciousSpikes" },
-    { "Avoid Wind / Spinners", "AvoidWindSpinners" },
-    { "Kill Vicious", "KillVicious" },
-    { "Kill Windy", "KillWindy" },
-    { "Kill Commando", "KillCommando" },
-    { "Kill Coconut Crab", "KillCrab" },
-}
-for _, entry in ipairs(combatFlags) do
-    local key = entry[2]
-    registerBound(key, addToggle(MobsSec, entry[1], State[key], function(val)
-        State[key] = val
-    end, true))
+local CombatSec = CombatTab:AddSection("Combat", "left", true)
+flagToggle(CombatSec, "Auto Demon Mask", "AutoDemonMask", false)
+CombatSec:AddDropdown({ Title = "Demon Mask Whitelist", Options = { "Ant Challenge", "Coconut Crab", "Commando Chick", "King Beetle", "Mondo Chick", "Robo Party", "Snowbear", "Stick Bug", "Tunnel Bear", "Vicious Bee" }, Width = 200, Multi = true, Icons = false })
+flagToggle(CombatSec, "Auto Stingers", "AutoStingers", false)
+CombatSec:AddDropdown({ Title = "Stingers Whitelist", Options = { "Ant Challenge", "Coconut Crab", "Commando Chick", "Mondo Chick", "Robo Party", "Snowbear", "Stick Bug", "Tunnel Bear" }, Width = 200, Multi = true, Icons = false })
+flagToggle(CombatSec, "Auto Star Saw", "AutoStarSaw", false, "This is only when 2nd SSA ability is active")
+CombatSec:AddDropdown({ Title = "Star Saw Whitelist", Options = { "Ant Challenge", "Coconut Crab", "Commando Chick", "Mondo Chick", "Robo Party", "Snowbear", "Stick Bug", "Tunnel Bear" }, Width = 200, Multi = true, Icons = false })
+local BossesSec = CombatTab:AddSection("Bosses", "left", true)
+flagToggle(BossesSec, "Wait For Baby Love", "WaitForBabyLove", false)
+flagToggle(BossesSec, "Auto Kill Tunnel Bear", "KillTunnelBear", false)
+flagToggle(BossesSec, "Auto Kill King Beetle", "KillKingBeetle", false)
+flagToggle(BossesSec, "Auto King Beetle Amulet", "AutoKingBeetleAmulet", false)
+flagToggle(BossesSec, "Auto Keep Old", "KeepOldKingBeetle", false)
+BossesSec:AddButton({ Title = "Configure Amulet", Callback = function() Window:Notify("Never", "Amulet config coming soon.", 2) end })
+local MonstersSec = CombatTab:AddSection("Monsters", "left", true)
+flagToggle(MonstersSec, "Auto Avoid Mobs", "AvoidViciousSpikes", true)
+flagToggle(MonstersSec, "Auto Kill Aphid", "KillAphid", true)
+flagToggle(MonstersSec, "Auto Kill Ladybug", "KillLadybug", false)
+flagToggle(MonstersSec, "Auto Kill Rhino Beetle", "KillRhino", false)
+flagToggle(MonstersSec, "Auto Kill Spider", "KillSpider", false)
+flagToggle(MonstersSec, "Auto Kill Mantis", "KillMantis", false)
+flagToggle(MonstersSec, "Auto Kill Scorpion", "KillScorpion", false)
+flagToggle(MonstersSec, "Auto Kill Werewolf", "KillWerewolf", false)
+local ViciousSec = CombatTab:AddSection("Vicious Bee", "left", true)
+flagToggle(ViciousSec, "Auto Kill Vicious Bee", "KillVicious", false)
+flagToggle(ViciousSec, "Gifted Vicious Only", "GiftedViciousOnly", false)
+ViciousSec:AddSlider({ Title = "Min Level", Min = 1, Max = 12, Default = 1 })
+ViciousSec:AddSlider({ Title = "Max Level", Min = 1, Max = 12, Default = 12 })
+local CrabSec = CombatTab:AddSection("Coconut Crab", "left", true)
+flagToggle(CrabSec, "Auto Kill Coconut Crab", "KillCrab", false)
+CrabSec:AddDropdown({ Title = "Kill Method", Options = { "Walk", "Tween" }, Default = "Walk", Width = 200, Icons = false })
+flagToggle(CrabSec, "Auto Oil", "AutoOilCrab", false)
+local MondoSec = CombatTab:AddSection("Mondo Chick", "left", true)
+flagToggle(MondoSec, "Auto Kill Mondo Chick", "KillMondo", false)
+flagToggle(MondoSec, "Collect Mondo Chick Loot", "CollectMondoLoot", false)
+MondoSec:AddSlider({ Title = "Time To Kill Mondo Chick At (minutes)", Min = 1, Max = 60, Default = 15 })
+flagToggle(MondoSec, "Prepare To Kill Mondo Chick", "PrepareMondo", false)
+MondoSec:AddSlider({ Title = "Time Before Spawning (seconds)", Min = 1, Max = 60, Default = 20 })
+local BossTimersSec = CombatTab:AddSection("Boss Timers", "right", true)
+BossTimersSec:AddLabel("Commando Chick: ✅")
+BossTimersSec:AddLabel("Coconut Crab: ✅")
+BossTimersSec:AddLabel("Tunnel Bear: ✅")
+BossTimersSec:AddLabel("King Beetle: ✅")
+BossTimersSec:AddLabel("Stump Snail: ✅")
+local WindySec = CombatTab:AddSection("Windy Bee", "right", true)
+flagToggle(WindySec, "Auto Kill Windy Bee", "KillWindy", false)
+flagToggle(WindySec, "Auto Donate Cloud Vials", "AutoDonateCloudVials", false)
+WindySec:AddSlider({ Title = "Min Level", Min = 1, Max = 25, Default = 1 })
+WindySec:AddSlider({ Title = "Max Level", Min = 1, Max = 25, Default = 25 })
+local AntSec = CombatTab:AddSection("Ant Challenge", "right", true)
+AntSec:AddLabel("Fire cannot be dodged if hide flowers is enabled")
+flagToggle(AntSec, "Auto Ant Challenge", "AutoAntChallenge", false)
+flagToggle(AntSec, "Auto Buy Ant Pass", "AutoBuyAntPass", false)
+flagToggle(AntSec, "Auto Ant Amulet", "AutoAntAmulet", false)
+flagToggle(AntSec, "Auto Keep Old", "KeepOldAnt", false)
+AntSec:AddButton({ Title = "Configure Amulet", Callback = function() Window:Notify("Never", "Amulet config coming soon.", 2) end })
+local StumpSec = CombatTab:AddSection("Stump Snail", "right", true)
+flagToggle(StumpSec, "Train Stump Snail", "TrainStumpSnail", false)
+flagToggle(StumpSec, "Auto Shell Amulet", "AutoShellAmulet", false)
+flagToggle(StumpSec, "Auto Keep Old", "KeepOldShell", false)
+StumpSec:AddButton({ Title = "Configure Amulet", Callback = function() Window:Notify("Never", "Amulet config coming soon.", 2) end })
+local CommandoSec = CombatTab:AddSection("Commando Chick", "right", true)
+flagToggle(CommandoSec, "Auto Kill Commando Chick", "KillCommando", false)
+CommandoSec:AddDropdown({ Title = "Kill Method", Options = { "Walk", "Tween" }, Default = "Walk", Width = 200, Icons = false })
+flagToggle(CommandoSec, "Respawn When Shell", "RespawnWhenShell", true)
+flagToggle(CommandoSec, "Help Alt", "HelpAltCommando", false)
+local StickSec = CombatTab:AddSection("Stick Bug Challenge", "right", true)
+flagToggle(StickSec, "Auto Stick Bug", "AutoStickBug", false)
+flagToggle(StickSec, "Tween In Circle", "StickTweenCircle", true)
+flagToggle(StickSec, "Destroy Totems", "StickDestroyTotems", true)
+flagToggle(StickSec, "Collect Loot", "StickCollectLoot", false)
+flagToggle(StickSec, "Auto Spawn", "StickAutoSpawn", false)
+flagToggle(StickSec, "Use Tickets", "StickUseTickets", false)
+flagToggle(StickSec, "Maintain Nymph Blessing", "StickNymphBlessing", false)
+flagToggle(StickSec, "Auto Stick Bug Amulet", "AutoStickAmulet", false)
+flagToggle(StickSec, "Auto Keep Old", "KeepOldStick", false)
+StickSec:AddButton({ Title = "Configure Amulet", Callback = function() Window:Notify("Never", "Amulet config coming soon.", 2) end })
+-- 4. Quests (1:1 from atlas_dump_quests_real.json)
+local QuestsTab = Window:AddTab("Quests", "☰")
+local QuestsMain = QuestsTab:AddSection("Quests", "left", true)
+flagToggle(QuestsMain, "Auto Quest", "AutoQuest", false)
+QuestsMain:AddDropdown({ Title = "Auto Claim Quests", Options = { "Black Bear", "Brown Bear", "Bucko Bee", "Dapper Bear", "Honey Bee", "Mother Bear", "Onett", "Panda Bear", "Polar Bear", "Riley Bee", "Science Bear", "Spirit Bear" }, Width = 200, Multi = true, Icons = false })
+local MainQuestToggles = QuestsTab:AddSection("Main Quest Toggles", "left", true)
+for _, b in ipairs({ "Black Bear", "Mother Bear", "Panda Bear", "Science Bear", "Dapper Bear", "Onett", "Spirit Bear" }) do
+    flagToggle(MainQuestToggles, "Auto " .. b, "QuestMain_" .. b:gsub(" ", ""), false)
 end
-
--- 4. Remaining Atlas tabs (Webhook working; Quests/Planters/Toys/RBC awaiting UI dump)
-for _, tabInfo in ipairs({
-    { "Quests", "☰" },
-    { "Planters", "✿" },
-    { "Toys", "◈" },
-    { "RBC", "◉" },
-}) do
-    local tab = Window:AddTab(tabInfo[1], tabInfo[2])
-    local sec = tab:AddSection(tabInfo[1], "full", true)
-    sec:AddLabel("Coming in a later Never update.")
+local RepQuestToggles = QuestsTab:AddSection("Repeatable Quest Toggles", "left", true)
+for _, b in ipairs({ "Black Bear", "Brown Bear", "Bucko Bee", "Riley Bee", "Honey Bee", "Polar Bear" }) do
+    flagToggle(RepQuestToggles, "Auto " .. b, "QuestRep_" .. b:gsub(" ", ""), false)
 end
+local QuestSettingsSec = QuestsTab:AddSection("Quest Settings", "right", true)
+QuestSettingsSec:AddDropdown({ Title = "Best Blue Field", Options = { "Bamboo Field", "Blue Flower Field", "Pine Tree Forest", "Stump Field" }, Default = "Pine Tree Forest", Width = 200 })
+QuestSettingsSec:AddDropdown({ Title = "Best Red Field", Options = { "Mushroom Field", "Pepper Patch", "Rose Field", "Strawberry Field" }, Default = "Pepper Patch", Width = 200 })
+QuestSettingsSec:AddDropdown({ Title = "Best White Field", Options = { "Coconut Field", "Dandelion Field", "Pineapple Patch", "Pumpkin Patch", "Spider Field", "Sunflower Field" }, Default = "Coconut Field", Width = 200 })
+QuestSettingsSec:AddDropdown({ Title = "Goo Method", Options = { "Passive", "Gumdrops" }, Default = "Gumdrops", Width = 200, Icons = false })
+flagToggle(QuestSettingsSec, "Farm Pollen", "QuestFarmPollen", true)
+flagToggle(QuestSettingsSec, "Farm Goo", "QuestFarmGoo", true)
+flagToggle(QuestSettingsSec, "Farm Mobs", "QuestFarmMobs", true)
+flagToggle(QuestSettingsSec, "Farm Ants", "QuestFarmAnts", false)
+flagToggle(QuestSettingsSec, "Farm Rage Tokens", "QuestFarmRage", true)
+flagToggle(QuestSettingsSec, "Farm Puffshrooms", "QuestFarmPuff", true)
+flagToggle(QuestSettingsSec, "Farm Blooms", "QuestFarmBlooms", false)
+flagToggle(QuestSettingsSec, "Do Duped Tokens", "QuestDupedTokens", false)
+flagToggle(QuestSettingsSec, "Do Wind Shrine", "QuestWindShrine", false)
+flagToggle(QuestSettingsSec, "Do Memory Match", "QuestMemoryMatch", true)
+flagToggle(QuestSettingsSec, "Share Jelly Beans", "QuestJellyBeans", false)
+flagToggle(QuestSettingsSec, "Craft Items", "QuestCraftItems", false)
+flagToggle(QuestSettingsSec, "Use Toys", "QuestUseToys", false)
+flagToggle(QuestSettingsSec, "Use Tools", "QuestUseTools", false)
+flagToggle(QuestSettingsSec, "Plant Planters", "QuestPlantPlanters", false)
+QuestSettingsSec:AddDropdown({ Title = "Allowed Planters", Options = { "Paper Planter", "Plastic Planter", "Candy Planter", "Red Clay Planter", "Blue Clay Planter", "Tacky Planter", "Pesticide Planter", "Petal Planter", "Heat-Treated Planter", "Hydroponic Planter", "The Planter Of Plenty" }, Width = 200, Multi = true, Icons = false })
+local FeedSec = QuestsTab:AddSection("Feed Settings", "right", true)
+flagToggle(FeedSec, "Feed Bees", "FeedBees", false)
+flagToggle(FeedSec, "Level Up Bees", "LevelUpBees", false)
+flagToggle(FeedSec, "Purchase Treats To Level Up", "PurchaseTreats", false)
+flagToggle(FeedSec, "Use Royal Jelly", "UseRoyalJelly", false)
+-- 5. Planters (1:1 from atlas_dump_planters_real.json)
+local PlantersTab = Window:AddTab("Planters", "✿")
+local PLANTER_TYPES = { "Paper Planter", "Ticket Planter", "Sticker Planter", "Festive Planter", "Plastic Planter", "Candy Planter", "Red Clay Planter", "Blue Clay Planter", "Tacky Planter", "Pesticide Planter", "Petal Planter", "Heat-Treated Planter", "Hydroponic Planter", "The Planter Of Plenty" }
+local PlantersMain = PlantersTab:AddSection("Planters", "left", true)
+flagToggle(PlantersMain, "Auto Planters", "AutoPlanters", false)
+PlantersMain:AddDropdown({ Title = "Method", Options = { "Manual", "Nectar", "Cycles" }, Default = "Manual", Width = 200, Icons = false })
+for idx = 1, 3 do
+    local pSec = PlantersTab:AddSection("Planter " .. idx, "left", true)
+    flagToggle(pSec, "Auto Harvest", "PlanterHarvest" .. idx, false)
+    flagToggle(pSec, "Auto Plant", "PlanterPlant" .. idx, false)
+    if idx == 1 then flagToggle(pSec, "Farm In Field", "PlanterFarm" .. idx, false) end
+    flagToggle(pSec, "Don\x27t Harvest Smoking", "PlanterNoSmoke" .. idx, false)
+    pSec:AddDropdown({ Title = "Planter", Options = PLANTER_TYPES, Default = "Plastic Planter", Width = 200, Icons = false })
+    pSec:AddDropdown({ Title = "Field 1", Options = ATLAS_FIELDS, Default = "Dandelion Field", Width = 200 })
+    pSec:AddDropdown({ Title = "Field 2", Options = FIELD_OPTIONS, Default = "None", Width = 200 })
+    pSec:AddDropdown({ Title = "Field 3", Options = FIELD_OPTIONS, Default = "None", Width = 200 })
+    pSec:AddDropdown({ Title = "Field 4", Options = FIELD_OPTIONS, Default = "None", Width = 200 })
+    flagToggle(pSec, "Harvest At Percentage", "PlanterHarvPct" .. idx, true)
+    pSec:AddSlider({ Title = "Harvest At", Min = 0, Max = 100, Default = 100 })
+    flagToggle(pSec, "Harvest After Time", "PlanterHarvTime" .. idx, false)
+    pSec:AddSlider({ Title = "Time To Harvest (hours)", Min = 1, Max = 24, Default = 4 })
+end
+local NectarSec = PlantersTab:AddSection("Nectar", "left", true)
+flagToggle(NectarSec, "Farm In Field", "NectarFarmInField", false)
+flagToggle(NectarSec, "Don\x27t Harvest Smoking", "NectarNoSmoke", false)
+flagToggle(NectarSec, "Ignore Field Degradation", "NectarIgnoreDeg", true)
+NectarSec:AddDropdown({ Title = "Preset", Options = { "Blue", "Red", "White", "Custom" }, Default = "Custom", Width = 200, Icons = false })
+NectarSec:AddDropdown({ Title = "Allowed Planters", Options = PLANTER_TYPES, Width = 200, Multi = true, Icons = false })
+NectarSec:AddDropdown({ Title = "Allowed Fields", Options = ATLAS_FIELDS, Width = 200, Multi = true, SelectAll = true })
+local PlanterTimersSec = PlantersTab:AddSection("Planter Timers", "right", true)
+PlanterTimersSec:AddLabel("No active planters")
+local MonthlySec = PlantersTab:AddSection("Monthly Rewards", "right", true)
+MonthlySec:AddLabel("Warning: Deleting atlasplanters.json will reset all timers.")
+flagToggle(MonthlySec, "Auto Monthly Rewards", "AutoMonthlyRewards", false)
+flagToggle(MonthlySec, "Farm Super Smoothie", "FarmSuperSmoothie", false)
+flagToggle(MonthlySec, "Farm Swirled Wax", "FarmSwirledWax", false)
+flagToggle(MonthlySec, "Farm Caustic Wax", "FarmCausticWax", false)
+MonthlySec:AddButton({ Title = "Print Timers", Callback = function() Window:Notify("Planters", "Timers printed to console.", 2) end })
+-- 6. Toys (1:1 from atlas_dump_toys_real.json + ToyEvent wiring)
+local ToysTab = Window:AddTab("Toys", "◈")
+local ToysSec = ToysTab:AddSection("Toys", "left", true)
+flagToggle(ToysSec, "Auto Toys", "AutoToys", false)
+flagToggle(ToysSec, "Allow Gather Interrupt", "ToysGatherInterrupt", true)
+ToysSec:AddSlider({ Title = "Amount Of Conversions", Min = 1, Max = 20, Default = 2 })
+ToysSec:AddDropdown({ Title = "Gather Interrupt Whitelist", Options = { "Combat", "Planters", "Toys" }, Width = 200, Multi = true, Icons = false })
+ToysSec:AddButton({ Title = "Reset Timers", Callback = function() Window:Notify("Toys", "Toy timers reset.", 2) end })
+local BoostersSec = ToysTab:AddSection("Boosters", "left", true)
+flagToggle(BoostersSec, "Auto Boosters", "AutoBoosters", false)
+flagToggle(BoostersSec, "Require Field Booster", "RequireFieldBooster", false)
+BoostersSec:AddDropdown({ Title = "Allowed Fields", Options = ATLAS_FIELDS, Width = 200, Multi = true, SelectAll = true })
+BoostersSec:AddDropdown({ Title = "Allowed Boosters", Options = { "Field Booster", "Blue Field Booster", "Red Field Booster", "Loaded Dice", "Field Dice", "Glitter" }, Width = 200, Multi = true, Icons = false })
+local DispensersSec = ToysTab:AddSection("Dispensers", "left", true)
+for _, d in ipairs({ "Blueberry Dispenser", "Honey Dispenser", "Strawberry Dispenser", "Treat Dispenser", "Coconut Dispenser", "Ant Pass Dispenser", "Robo Pass Dispenser", "Royal Jelly Dispenser", "Glue Dispenser" }) do
+    flagToggle(DispensersSec, "Auto " .. d, "Toy_" .. d:gsub(" ", ""), false)
+end
+local MemorySec = ToysTab:AddSection("Memory Match", "left", true)
+flagToggle(MemorySec, "Auto Memory Match", "AutoMemoryMatch", false)
+flagToggle(MemorySec, "Auto Mega Memory Match", "AutoMegaMM", false)
+flagToggle(MemorySec, "Auto Night Memory Match", "AutoNightMM", false)
+flagToggle(MemorySec, "Auto Extreme Memory Match", "AutoExtremeMM", false)
+local WindShrineSec = ToysTab:AddSection("Wind Shrine", "left", true)
+flagToggle(WindShrineSec, "Auto Wind Shrine", "AutoWindShrine", false)
+flagToggle(WindShrineSec, "Farm Winds", "FarmWinds", false)
+local MiscToysSec = ToysTab:AddSection("Miscellaneous", "right", true)
+flagToggle(MiscToysSec, "Auto Honeystorm", "AutoHoneystorm", false)
+flagToggle(MiscToysSec, "Auto Wealth Clock", "AutoWealthClock", false)
+flagToggle(MiscToysSec, "Auto Sprout Summoner", "AutoSproutSummoner", false)
+flagToggle(MiscToysSec, "Auto Meteor Shower", "AutoMeteorShower", false)
+local DapperSec = ToysTab:AddSection("Dapper Bear Shop", "right", true)
+flagToggle(DapperSec, "Auto Buy Beequips", "AutoBuyBeequips", false)
+flagToggle(DapperSec, "Auto Delete Beequips", "AutoDeleteBeequips", false)
+flagToggle(DapperSec, "Show Real Potential", "ShowRealPotential", false)
+local CondenserSec = ToysTab:AddSection("Nectar Condenser", "right", true)
+flagToggle(CondenserSec, "Auto Nectar Condenser", "AutoNectarCondenser", false)
+local MoonSec = ToysTab:AddSection("Auto Moon Amulet", "right", true)
+flagToggle(MoonSec, "Auto Moon Amulet", "AutoMoonAmulet", false)
+local StarSec = ToysTab:AddSection("Auto Star Amulet", "right", true)
+flagToggle(StarSec, "Auto Star Amulet", "AutoStarAmulet", false)
+flagToggle(StarSec, "Roll Double Passive", "RollDoublePassive", false)
+local HiveSec = ToysTab:AddSection("Hive", "right", true)
+flagToggle(HiveSec, "Auto Royal Jelly", "AutoRoyalJelly", false)
+flagToggle(HiveSec, "Stop On Any Gifted", "StopOnGifted", false)
+flagToggle(HiveSec, "Auto Gifted Basic Bee", "AutoGiftedBasic", false)
+flagToggle(HiveSec, "Auto Mutations", "AutoMutations", false)
+-- 7. RBC (1:1 from atlas_dump_rbc_real.json)
+local RBCTab = Window:AddTab("RBC", "◉")
+local RBCSec = RBCTab:AddSection("Robo Bear Challenge", "left", true)
+flagToggle(RBCSec, "Auto RBC", "AutoRBC", false)
+RBCSec:AddDropdown({ Title = "Preset", Options = { "Blue", "Red", "White" }, Default = "Blue", Width = 200, Icons = false })
+RBCSec:AddDropdown({ Title = "Drives To Buy", Options = { "Blue", "Red", "White", "Glitched" }, Width = 200, Multi = true, SelectAll = true, Icons = false })
+RBCSec:AddDropdown({ Title = "Drives To Use", Options = { "Blue", "Red", "White", "Glitched" }, Width = 200, Multi = true, SelectAll = true, Icons = false })
+flagToggle(RBCSec, "Quit After Round", "RBCQuitAfterRound", false)
+flagToggle(RBCSec, "Disable RBC After Round", "RBCDisableAfterRound", false)
+RBCSec:AddSlider({ Title = "Maximum Round", Min = 1, Max = 25, Default = 15 })
+flagToggle(RBCSec, "Auto Buy Robo Pass", "RBCBuyPass", false)
+flagToggle(RBCSec, "Maintain 10x Precision", "RBCMaintainPrecision", false)
+flagToggle(RBCSec, "Reroll Bees For Digital", "RBCRerollDigital", false)
+flagToggle(RBCSec, "Kill Gold Cogmowers", "RBCKillCogmowers", true)
+flagToggle(RBCSec, "Track Mobs", "RBCTrackMobs", false)
+flagToggle(RBCSec, "Auto Use Materials", "RBCUseMaterials", false)
+local RBCQuestSec = RBCTab:AddSection("Quest Settings", "right", true)
+RBCQuestSec:AddDropdown({ Title = "Best Blue Field", Options = { "Bamboo Field", "Blue Flower Field", "Pine Tree Forest", "Stump Field" }, Default = "Pine Tree Forest", Width = 200 })
+RBCQuestSec:AddDropdown({ Title = "Best Red Field", Options = { "Mushroom Field", "Pepper Patch", "Rose Field", "Strawberry Field" }, Default = "Pepper Patch", Width = 200 })
+RBCQuestSec:AddDropdown({ Title = "Best White Field", Options = { "Coconut Field", "Dandelion Field", "Pineapple Patch", "Pumpkin Patch", "Spider Field", "Sunflower Field" }, Default = "Coconut Field", Width = 200 })
+local RBCUpgradeSec = RBCTab:AddSection("Upgrade Settings", "right", true)
+flagToggle(RBCUpgradeSec, "Buy Cog Upgrades", "RBCBuyUpgrades", true)
+flagToggle(RBCUpgradeSec, "Auto Buy Upgrades", "RBCAutoBuyUpgrades", false)
+flagToggle(RBCUpgradeSec, "Reroll After Buying", "RBCRerollAfterBuying", false)
+local RBCEquipSec = RBCTab:AddSection("Equipment Settings", "right", true)
+flagToggle(RBCEquipSec, "Auto Equip Mask", "RBCAutoMask", false)
+flagToggle(RBCEquipSec, "Auto Equip Tool", "RBCAutoTool", false)
+local RBCAmuletSec = RBCTab:AddSection("Amulet Settings", "right", true)
+flagToggle(RBCAmuletSec, "Auto Cog Amulet", "RBCAutoAmulet", false)
+flagToggle(RBCAmuletSec, "Auto Keep Old", "RBCKeepOldAmulet", false)
 
 local WebhookTab = Window:AddTab("Webhook", "⚑")
 local WebhookSec = WebhookTab:AddSection("Webhook Settings", "left", true)

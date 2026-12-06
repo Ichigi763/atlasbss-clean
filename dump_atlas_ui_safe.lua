@@ -9,13 +9,14 @@ local function isScreenGui(inst)
 end
 
 local function looksLikeAtlas(gui)
+	if gui.Name == "NeverUI" or gui.Name == "NeverConsoleGui" or gui.Name == "NeverMobileToggle" then return nil end
 	local ok, found = pcall(function() return gui:FindFirstChild("Atlas", true) end)
 	if ok and found then return found end
 	local ok2, found2 = pcall(function()
 		for _, d in ipairs(gui:GetDescendants()) do
 			if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
 				local t = d.Text
-				if type(t) == "string" and (t:find("Atlas") or t:find("Sprout Settings") or t:find("Honey per Hour")) then
+				if type(t) == "string" and (t:find("Atlas v1.0") or t:find("Honey per Hour")) then
 					return d
 				end
 			end
