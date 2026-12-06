@@ -361,6 +361,7 @@ function NeverUI:CreateWindow(options)
 			Size = UDim2.new(0, 4, 1, 0),
 			BackgroundColor3 = C.Main,
 			BorderSizePixel = 0,
+			ZIndex = 51,
 		}, toast)
 		create("TextLabel", {
 			Position = UDim2.fromOffset(14, 8),
@@ -371,6 +372,7 @@ function NeverUI:CreateWindow(options)
 			TextColor3 = C.Label,
 			TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 51,
 		}, toast)
 		create("TextLabel", {
 			Position = UDim2.fromOffset(14, 28),
@@ -382,6 +384,7 @@ function NeverUI:CreateWindow(options)
 			TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextWrapped = true,
+			ZIndex = 51,
 		}, toast)
 		task.delay(duration or 4, function()
 			if toast and toast.Parent then
@@ -1107,6 +1110,9 @@ function NeverUI:CreateWindow(options)
 					end
 					buildOptions()
 				end
+				function data:SetVisible(visible)
+					frame.Visible = visible == true
+				end
 				return data
 			end
 
@@ -1486,10 +1492,24 @@ local function getCoreStats(): (number, number, number)
 end
 
 -- Live Stats Helper
-function Engine:GetStats(): { uptimeSeconds: number, sessionHoney: number, honeyPerHour: number }
-    local uptimeSeconds = if self._running and self._startTime > 0 then math.max(0, os.clock() - self._startTime) else 0
+local function updateHoneyTracker()
     local _, _, currentHoney = getCoreStats()
-    local sessionHoney = if self._startTime > 0 then math.max(0, currentHoney - self._startHoney) else 0
+    if Engine._lastHoney == nil then
+        if currentHoney > 0 then
+            Engine._lastHoney = currentHoney
+        end
+        return
+    end
+    if currentHoney > Engine._lastHoney then
+        Engine._sessionHoney = (Engine._sessionHoney or 0) + (currentHoney - Engine._lastHoney)
+    end
+    Engine._lastHoney = currentHoney
+end
+
+function Engine:GetStats(): { uptimeSeconds: number, sessionHoney: number, honeyPerHour: number }
+    updateHoneyTracker()
+    local uptimeSeconds = if self._running and self._startTime > 0 then math.max(0, os.clock() - self._startTime) else 0
+    local sessionHoney = self._sessionHoney or 0
     local honeyPerHour = if uptimeSeconds > 0 then (sessionHoney / uptimeSeconds) * 3600 else 0
 
     return {
@@ -1570,7 +1590,7 @@ local function getFieldData(fieldName: string): (CFrame, Vector3)
 end
 
 -- Movement Helper (Tween | Walk)
-function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?): boolean
+function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Instance?): boolean
     local char = getCharacter()
     local hum = getHumanoid(char)
     local hrp = getRootPart(char)
@@ -1609,6 +1629,10 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?): boolean
             if not getHumanoid(char) or not getRootPart(char) then
                 break
             end
+            if targetInst and (not targetInst.Parent or (targetInst:IsA("BasePart") and targetInst.Transparency >= 0.8)) then
+                reached = true
+                break
+            end
             local now = os.clock()
             if now - startTime > maxDuration then
                 break
@@ -1627,7 +1651,7 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?): boolean
                 end
             end
             local flatDist = Vector3.new(hrp.Position.X - targetCFrame.Position.X, 0, hrp.Position.Z - targetCFrame.Position.Z).Magnitude
-            if flatDist <= 3.5 and math.abs(hrp.Position.Y - targetCFrame.Position.Y) <= 10 then
+            if flatDist <= 2.5 and math.abs(hrp.Position.Y - targetCFrame.Position.Y) <= 10 then
                 reached = true
                 break
             end
@@ -1986,7 +2010,7 @@ local function getBestToken(
                     end
                     local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
 
-                    local score = 400 - distFromPlayer
+                    local score = 600 - distFromPlayer * 3
                     if isSticker and State.CollectStickers then
                         score += 500
                     end
@@ -2699,13 +2723,13 @@ local function triggerAutoDig()
 end
 
 -- Non-blocking Move Dispatch
-local function dispatchMove(targetCFrame: CFrame, forceMode: string?)
+local function dispatchMove(targetCFrame: CFrame, forceMode: string?, targetInst: Instance?)
     if Engine._isMoving then
         return
     end
     task.spawn(function()
         if Engine._running and not Engine._isRespawning and not Engine._isMoving then
-            Engine:MoveTo(targetCFrame, forceMode)
+            Engine:MoveTo(targetCFrame, forceMode, targetInst)
         end
     end)
 end
@@ -3030,7 +3054,7 @@ local function stepAutoFarm()
     end
 
     if bestToken and bestToken.Parent and tokenScore >= bestParticleScore then
-        dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk")
+        dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk", bestToken)
         return
     elseif bestParticlePos then
         if (hrp.Position - bestParticlePos).Magnitude > 3.5 then
@@ -3139,6 +3163,8 @@ function Engine:Start()
     local _, _, initialHoney = getCoreStats()
     self._startTime = os.clock()
     self._startHoney = initialHoney
+    self._lastHoney = initialHoney > 0 and initialHoney or nil
+    self._sessionHoney = 0
 
     if LocalPlayer.Character then
         task.spawn(bindCharacter, LocalPlayer.Character)
@@ -3156,6 +3182,7 @@ function Engine:Start()
         end
 
         updateSafeZones(State.SafeZones ~= false)
+        updateHoneyTracker()
         updateWalkSpeed()
         stepAntiLag()
         stepAutoSprinkler()
@@ -3298,17 +3325,41 @@ local FIELD_OPTIONS = {
     "Sunflower Field",
 }
 
+local STOP_ON_STOP_EVERYTHING = {
+    AutoFarm = true,
+    AutoDig = true,
+    AutoSprinkler = true,
+    FarmSprouts = true,
+    AutoPlantSprouts = true,
+    FarmPuffshrooms = true,
+    AutoGuidingStar = true,
+    CollectHiddenStickers = true,
+    KillVicious = true,
+    KillWindy = true,
+    KillCommando = true,
+    KillCrab = true,
+    RunWithoutAutofarm = true,
+    AutoClaimBadges = true,
+    UsePattern = true,
+    FarmBadges = true,
+    WalkSpeedEnabled = true,
+    DynamicWalkSpeed = true,
+    UseRedCannon = true,
+    UseJumpShortcuts = true,
+}
+
 local function flagToggle(section, title, key, default, info)
     local initial = State[key]
     if initial == nil then
         initial = default == true
     end
+    local isStoppable = STOP_ON_STOP_EVERYTHING[key] == true
     local toggle = addToggle(section, title, initial, function(val)
         State[key] = val
         if key == "AutoFarm" and not val then
             NeverEngine:CancelMovement()
         end
-    end, true, info)
+    end, isStoppable, info)
     return registerBound(key, toggle)
 end
 
@@ -3322,7 +3373,7 @@ registerBound("SelectedField", FarmSec:AddDropdown({
         NeverEngine:CancelMovement()
     end,
 }))
-registerBound("Field2", FarmSec:AddDropdown({
+local Field2Dropdown = registerBound("Field2", FarmSec:AddDropdown({
     Title = "Field 2",
     Options = FIELD_OPTIONS,
     Default = "None",
@@ -3330,7 +3381,7 @@ registerBound("Field2", FarmSec:AddDropdown({
         State.Field2 = val
     end,
 }))
-registerBound("Field3", FarmSec:AddDropdown({
+local Field3Dropdown = registerBound("Field3", FarmSec:AddDropdown({
     Title = "Field 3",
     Options = FIELD_OPTIONS,
     Default = "None",
@@ -3338,7 +3389,7 @@ registerBound("Field3", FarmSec:AddDropdown({
         State.Field3 = val
     end,
 }))
-registerBound("FieldInterval", FarmSec:AddSlider({
+local FieldIntervalSlider = registerBound("FieldInterval", FarmSec:AddSlider({
     Title = "Field Interval (minutes)",
     Min = 0,
     Max = 60,
@@ -3347,6 +3398,13 @@ registerBound("FieldInterval", FarmSec:AddSlider({
         State.FieldInterval = val
     end,
 }))
+local function updateMultiFieldVisibility(enabled)
+    local vis = enabled == true
+    Field2Dropdown:SetVisible(vis)
+    Field3Dropdown:SetVisible(vis)
+    FieldIntervalSlider:SetVisible(vis)
+end
+updateMultiFieldVisibility(State.FarmMultipleFields == true)
 flagToggle(FarmSec, "Autofarm", "AutoFarm", false)
 flagToggle(FarmSec, "Auto Sprinkler", "AutoSprinkler", false)
 flagToggle(FarmSec, "Auto Dig", "AutoDig", false)
@@ -4275,20 +4333,132 @@ pcall(function()
     end)
 end)
 
-local DebugTab = Window:AddTab("Debug", "⚑")
+local consoleGui = nil
+local consoleScroll = nil
+local consoleLogs = {}
+local function appendConsoleLog(msg)
+    local line = string.format("[%s] %s", os.date("%H:%M:%S"), tostring(msg))
+    table.insert(consoleLogs, line)
+    if #consoleLogs > 60 then
+        table.remove(consoleLogs, 1)
+    end
+    if consoleScroll then
+        pcall(function()
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.new(1, -8, 0, 16)
+            lbl.BackgroundTransparency = 1
+            lbl.Font = Enum.Font.Code
+            lbl.TextSize = 12
+            lbl.TextColor3 = Color3.fromRGB(220, 224, 232)
+            lbl.TextXAlignment = Enum.TextXAlignment.Left
+            lbl.Text = line
+            lbl.Parent = consoleScroll
+            consoleScroll.CanvasSize = UDim2.new(0, 0, 0, #consoleLogs * 18)
+        end)
+    end
+end
+appendConsoleLog("Never " .. NEVER_VERSION .. " initialized")
 
-local DebugSec = DebugTab:AddSection("Debug", "left", true)
-flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, "Hides your username from Never UI and player lists.")
-flagToggle(DebugSec, "Farm Multiple Fields", "FarmMultipleFields", false)
-registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
-    setMobileToggle(val)
-end, false), setMobileToggle)
 local function setShowConsole(val)
     State.ShowConsole = val
     pcall(function()
         game:GetService("StarterGui"):SetCore("DevConsoleVisible", val)
     end)
+    if val then
+        if not consoleGui then
+            local sg = Instance.new("ScreenGui")
+            sg.Name = "NeverConsoleGui"
+            sg.ResetOnSpawn = false
+            sg.DisplayOrder = 100
+            local win = Instance.new("Frame")
+            win.Size = UDim2.fromOffset(420, 220)
+            win.Position = UDim2.new(0, 20, 1, -240)
+            win.BackgroundColor3 = Color3.fromRGB(21, 22, 23)
+            win.BorderSizePixel = 0
+            win.Active = true
+            win.Draggable = true
+            win.Parent = sg
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UDim.new(0, 5)
+            c.Parent = win
+            local hdr = Instance.new("Frame")
+            hdr.Size = UDim2.new(1, 0, 0, 24)
+            hdr.BackgroundColor3 = Color3.fromRGB(41, 74, 122)
+            hdr.BorderSizePixel = 0
+            hdr.Parent = win
+            local title = Instance.new("TextLabel")
+            title.Position = UDim2.fromOffset(8, 0)
+            title.Size = UDim2.new(1, -70, 1, 0)
+            title.BackgroundTransparency = 1
+            title.Font = Enum.Font.GothamBold
+            title.TextSize = 12
+            title.TextColor3 = Color3.new(1, 1, 1)
+            title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Text = "Atlas / Never Console"
+            title.Parent = hdr
+            local clr = Instance.new("TextButton")
+            clr.Position = UDim2.new(1, -56, 0, 3)
+            clr.Size = UDim2.fromOffset(50, 18)
+            clr.BackgroundColor3 = Color3.fromRGB(30, 32, 36)
+            clr.BorderSizePixel = 0
+            clr.Font = Enum.Font.GothamBold
+            clr.TextSize = 11
+            clr.TextColor3 = Color3.new(1, 1, 1)
+            clr.Text = "Clear"
+            clr.Parent = hdr
+            local scr = Instance.new("ScrollingFrame")
+            scr.Position = UDim2.fromOffset(4, 28)
+            scr.Size = UDim2.new(1, -8, 1, -32)
+            scr.BackgroundTransparency = 1
+            scr.BorderSizePixel = 0
+            scr.ScrollBarThickness = 3
+            scr.Parent = win
+            local list = Instance.new("UIListLayout")
+            list.SortOrder = Enum.SortOrder.LayoutOrder
+            list.Padding = UDim.new(0, 2)
+            list.Parent = scr
+            clr.MouseButton1Click:Connect(function()
+                consoleLogs = {}
+                for _, ch in ipairs(scr:GetChildren()) do
+                    if ch:IsA("TextLabel") then ch:Destroy() end
+                end
+            end)
+            consoleScroll = scr
+            for _, oldLine in ipairs(consoleLogs) do
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.new(1, -8, 0, 16)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.Code
+                lbl.TextSize = 12
+                lbl.TextColor3 = Color3.fromRGB(220, 224, 232)
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+                lbl.Text = oldLine
+                lbl.Parent = scr
+            end
+            local ok = pcall(function() sg.Parent = CoreGui end)
+            if not ok and LocalPlayer then
+                local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                if pg then sg.Parent = pg end
+            end
+            consoleGui = sg
+        end
+        consoleGui.Enabled = true
+    elseif consoleGui then
+        consoleGui.Enabled = false
+    end
 end
+
+local DebugTab = Window:AddTab("Debug", "⚑")
+
+local DebugSec = DebugTab:AddSection("Debug", "left", true)
+flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, "Hides your username from Never UI and player lists.")
+registerBound("FarmMultipleFields", addToggle(DebugSec, "Farm Multiple Fields", false, function(val)
+    State.FarmMultipleFields = val
+    updateMultiFieldVisibility(val)
+end, false), updateMultiFieldVisibility)
+registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
+    setMobileToggle(val)
+end, false), setMobileToggle)
 registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, setShowConsole, false), setShowConsole)
 flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, "Automatically rejoins the server if disconnected.")
 
