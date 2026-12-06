@@ -679,18 +679,20 @@ function NeverUI:CreateWindow(options)
 				}, row)
 				corner(button, 4)
 
-				create("TextLabel", {
+				local titleBtn = create("TextButton", {
 					Name = "Title",
-					Position = UDim2.new(1.2, 0, 0, 0),
-					Size = UDim2.new(0, 0, 0, 20),
-					AutomaticSize = Enum.AutomaticSize.X,
+					Position = UDim2.new(0, 26, 0, 0),
+					Size = UDim2.new(1, cfg.Info and -44 or -26, 0, 20),
 					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					AutoButtonColor = false,
 					Font = Enum.Font.GothamMedium,
 					Text = toggleTitle,
 					TextColor3 = C.Muted,
 					TextSize = 13,
+					TextTruncate = Enum.TextTruncate.AtEnd,
 					TextXAlignment = Enum.TextXAlignment.Left,
-				}, button)
+				}, row)
 
 				if cfg.Info then
 					local indicator = create("ImageButton", {
@@ -718,6 +720,9 @@ function NeverUI:CreateWindow(options)
 				end
 				apply(data._value, true)
 				button.MouseButton1Click:Connect(function()
+					apply(not data._value, false)
+				end)
+				titleBtn.MouseButton1Click:Connect(function()
 					apply(not data._value, false)
 				end)
 
@@ -927,7 +932,7 @@ function NeverUI:CreateWindow(options)
 					Size = UDim2.new(1, 0, 1, -24),
 					BackgroundColor3 = C.Control,
 					BorderSizePixel = 0,
-					Visible = true,
+					Visible = false,
 					ZIndex = 5,
 				}, frame)
 				corner(boxFrame, 4)
@@ -950,10 +955,21 @@ function NeverUI:CreateWindow(options)
 
 				local function setOpen(open)
 					isOpen = open == true
+					boxFrame.Visible = isOpen
 					TweenService:Create(frame, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {
 						Size = UDim2.new(0, frameWidth, 0, isOpen and (24 + listHeight) or 20),
 					}):Play()
 				end
+				track(UserInputService.InputBegan:Connect(function(input)
+					if isOpen and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+						local p = input.Position
+						local fp = frame.AbsolutePosition
+						local fs = frame.AbsoluteSize
+						if p.X < fp.X or p.X > fp.X + fs.X or p.Y < fp.Y or p.Y > fp.Y + fs.Y then
+							setOpen(false)
+						end
+					end
+				end))
 
 				local function selectedList()
 					local list = {}
@@ -1430,6 +1446,28 @@ local function getInstancePosition(obj: Instance): Vector3?
     return nil
 end
 
+local function getMaxPollen(): number
+    local char = getCharacter()
+    local lbl = char and char:FindFirstChild("ProgressLabel", true)
+    if lbl then
+        local txt = tostring((lbl :: any).Text or "")
+        local capMatch = string.match(txt, "([%d,]+)%s*$")
+        if capMatch then
+            local clean = string.gsub(capMatch, ",", "")
+            local parsed = tonumber(clean)
+            if parsed and parsed > 0 then
+                return parsed
+            end
+        end
+    end
+    local coreStats = LocalPlayer and LocalPlayer:FindFirstChild("CoreStats")
+    local capacityVal = coreStats and coreStats:FindFirstChild("Capacity")
+    if capacityVal and (capacityVal:IsA("NumberValue") or capacityVal:IsA("IntValue")) then
+        return capacityVal.Value
+    end
+    return 0
+end
+
 local function getCoreStats(): (number, number, number)
     local coreStats = LocalPlayer and LocalPlayer:FindFirstChild("CoreStats")
     if not coreStats then
@@ -1437,11 +1475,10 @@ local function getCoreStats(): (number, number, number)
     end
 
     local pollenVal = coreStats:FindFirstChild("Pollen")
-    local capacityVal = coreStats:FindFirstChild("Capacity")
     local honeyVal = coreStats:FindFirstChild("Honey")
 
     local pollen = if pollenVal and (pollenVal:IsA("NumberValue") or pollenVal:IsA("IntValue")) then pollenVal.Value else 0
-    local capacity = if capacityVal and (capacityVal:IsA("NumberValue") or capacityVal:IsA("IntValue")) then capacityVal.Value else 0
+    local capacity = getMaxPollen()
     local honey = if honeyVal and (honeyVal:IsA("NumberValue") or honeyVal:IsA("IntValue")) then honeyVal.Value else 0
 
     return pollen, capacity, honey
@@ -2091,14 +2128,33 @@ local function getFollowPlayerPosition(): Vector3?
     local char = targetPlr.Character
     local targetHrp = char and char:FindFirstChild("HumanoidRootPart")
     if targetHrp and targetHrp:IsA("BasePart") then
+        local fieldName = getNearestFieldName(targetHrp.Position)
+        if fieldName and not isInSelectedList(State.FollowAllowedFields, fieldName) then
+            return nil
+        end
         return targetHrp.Position
     end
     return nil
 end
 
 local lastPlantAttempt = 0
+local function countFieldSprouts(fieldName: string): number
+    local sprouts = Workspace:FindFirstChild("Sprouts")
+    if not sprouts then
+        return 0
+    end
+    local n = 0
+    for _, sprout in ipairs(sprouts:GetChildren()) do
+        local pos = getInstancePosition(sprout)
+        if pos and getNearestFieldName(pos) == fieldName then
+            n += 1
+        end
+    end
+    return n
+end
+
 local function stepAutoPlantSprout()
-    if not State.AutoPlantSprouts or not State.AutoFarm then
+    if not State.AutoPlantSprouts then
         return
     end
     local amount = tonumber(State.PlantAmount) or 0
@@ -2107,6 +2163,17 @@ local function stepAutoPlantSprout()
     end
     local now = os.clock()
     if now - lastPlantAttempt < 5 then
+        return
+    end
+
+    local hrp = getRootPart()
+    if not hrp then
+        return
+    end
+    local targetField = State.SelectedField or "Dandelion Field"
+    local fieldCF, fieldSize = getFieldData(targetField)
+    local flatDist = Vector3.new(hrp.Position.X - fieldCF.Position.X, 0, hrp.Position.Z - fieldCF.Position.Z).Magnitude
+    if flatDist > math.max(fieldSize.X, fieldSize.Z) * 0.5 + 5 or math.abs(hrp.Position.Y - fieldCF.Position.Y) > 24 then
         return
     end
 
@@ -2121,8 +2188,8 @@ local function stepAutoPlantSprout()
         return
     end
 
-    local sprouts = Workspace:FindFirstChild("Sprouts")
-    if sprouts and #sprouts:GetChildren() > 0 then
+    local beforeCount = countFieldSprouts(targetField)
+    if beforeCount > 0 then
         return
     end
 
@@ -2132,7 +2199,34 @@ local function stepAutoPlantSprout()
     if cmd and cmd:IsA("RemoteEvent") then
         pcall(function()
             cmd:FireServer({ Name = "Magic Bean" })
-            State.PlantAmount = math.max(0, amount - 1)
+        end)
+        task.delay(0.8, function()
+            if countFieldSprouts(targetField) > beforeCount then
+                State.PlantAmount = math.max(0, (tonumber(State.PlantAmount) or 1) - 1)
+            end
+        end)
+    end
+end
+
+local lastBadgeClaim = 0
+local function stepBadges()
+    if not State.AutoClaimBadges then
+        return
+    end
+    local now = os.clock()
+    if now - lastBadgeClaim < 3 then
+        return
+    end
+    lastBadgeClaim = now
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local badgeEvent = events and events:FindFirstChild("BadgeEvent")
+    if not badgeEvent or not badgeEvent:IsA("RemoteEvent") then
+        return
+    end
+    local list = type(State.AllowedBadges) == "table" and State.AllowedBadges or {}
+    for _, badgeName in ipairs(list) do
+        pcall(function()
+            badgeEvent:FireServer("Collect", badgeName)
         end)
     end
 end
@@ -2590,13 +2684,19 @@ local function stepAutoConvert(hrp: BasePart): boolean
         local now = os.clock()
         if now - (Engine._lastInstantConvert or 0) >= 8 then
             Engine._lastInstantConvert = now
-            local itemMap = {
-                ["Micro Converter"] = "Micro-Converter",
-                ["Ticket Converters"] = "Ticket",
-                ["Whirligig"] = "Whirligig",
-            }
-            local activeName = itemMap[tostring(State.InstantConvertType or "Micro Converter")] or "Micro-Converter"
-            firePlayerActive(activeName)
+            local convType = tostring(State.InstantConvertType or "Micro Converter")
+            if convType == "Ticket Converters" then
+                local events = ReplicatedStorage:FindFirstChild("Events")
+                local toyEvent = events and events:FindFirstChild("ToyEvent")
+                if toyEvent and toyEvent:IsA("RemoteEvent") then
+                    pcall(function()
+                        toyEvent:FireServer("Instant Converter")
+                    end)
+                end
+            else
+                local activeName = convType == "Whirligig" and "Whirligig" or "Micro-Converter"
+                firePlayerActive(activeName)
+            end
         end
     end
 
@@ -2614,6 +2714,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
             Engine._lastPollenSample = pollen
             Engine._lastPollenTime = os.clock()
             Engine._lastHiveToggle = 0
+            Engine._toggleAttempts = 0
             Engine._convertWaitUntil = nil
             Engine:CancelMovement()
             if State.ResetWhenConverting then
@@ -2666,8 +2767,9 @@ local function stepAutoConvert(hrp: BasePart): boolean
     if pollen < Engine._lastPollenSample then
         Engine._lastPollenSample = pollen
         Engine._lastPollenTime = now
-    elseif (now - Engine._lastPollenTime >= HIVE_TOGGLE_COOLDOWN) and (now - Engine._lastHiveToggle >= HIVE_TOGGLE_COOLDOWN) then
-        Engine._lastHiveToggle = now
+        Engine._toggleAttempts = 0
+    elseif (now - Engine._lastPollenTime >= 1.5) and ((Engine._toggleAttempts or 0) < 2) then
+        Engine._toggleAttempts = (Engine._toggleAttempts or 0) + 1
         Engine._lastPollenTime = now
         fireToggleHoneyMaking()
     end
@@ -2826,16 +2928,6 @@ local function stepAutoFarm()
         return
     end
 
-    -- Auto Sprinkler inside active field
-    if State.AutoSprinkler then
-        local now = os.clock()
-        if Engine._lastSprinklerField ~= fieldName or (now - (Engine._lastSprinklerAt or 0) >= 15) then
-            Engine._lastSprinklerField = fieldName
-            Engine._lastSprinklerAt = now
-            firePlayerActive("Sprinkler Builder")
-        end
-    end
-
     -- 6. Collect best Token or Particle Target inside field
     local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards)
     local bestParticlePos: Vector3? = nil
@@ -2915,7 +3007,6 @@ local function bindCharacter(character: Model)
         Engine._isRespawning = true
         Engine._converting = false
         Engine:CancelMovement()
-        destroyFlyConstraints()
 
         if Engine._running then
             local newChar = LocalPlayer.CharacterAdded:Wait()
@@ -2925,6 +3016,31 @@ local function bindCharacter(character: Model)
             end
         end
     end))
+end
+
+local function stepAutoSprinkler()
+    if not State.AutoSprinkler then
+        Engine._lastSprinklerField = nil
+        return
+    end
+    local hrp = getRootPart()
+    if not hrp then
+        return
+    end
+    local currentField = getNearestFieldName(hrp.Position)
+    if not currentField then
+        return
+    end
+    local fieldCF, fieldSize = getFieldData(currentField)
+    local flatDist = Vector3.new(hrp.Position.X - fieldCF.Position.X, 0, hrp.Position.Z - fieldCF.Position.Z).Magnitude
+    if flatDist <= math.max(fieldSize.X, fieldSize.Z) * 0.5 + 4 and math.abs(hrp.Position.Y - fieldCF.Position.Y) <= 20 then
+        if Engine._lastSprinklerField ~= currentField then
+            Engine._lastSprinklerField = currentField
+            firePlayerActive("Sprinkler Builder")
+        end
+    else
+        Engine._lastSprinklerField = nil
+    end
 end
 
 -- Engine Lifecycle
@@ -2959,7 +3075,9 @@ function Engine:Start()
         updateSafeZones(State.SafeZones ~= false)
         updateWalkSpeed()
         stepAntiLag()
+        stepAutoSprinkler()
         stepAutoPlantSprout()
+        stepBadges()
         triggerAutoDig()
         stepAutoFarm()
     end))
@@ -2974,7 +3092,6 @@ function Engine:Stop()
     self._converting = false
 
     self:CancelMovement()
-    destroyFlyConstraints()
     updateSafeZones(false)
 
     table.clear(self._trackedSpikes)
@@ -3595,9 +3712,14 @@ registerBound("FollowAllowedFields", FollowPlayer:AddDropdown({
 local Badges = FarmingTab:AddSection("Badges", "right", true)
 flagToggle(Badges, "Farm Badges", "FarmBadges", false)
 flagToggle(Badges, "Auto Claim Badges", "AutoClaimBadges", false)
+local BSS_BADGES = {
+    "Ability", "Bamboo", "Battle", "Blue Flower", "Cactus", "Clover", "Coconut",
+    "Dandelion", "Goo", "Honey", "Mushroom", "Pepper", "Pine Tree", "Pineapple",
+    "Playtime", "Pumpkin", "Quest", "Rose", "Spider", "Strawberry", "Stump", "Sunflower",
+}
 registerBound("AllowedBadges", Badges:AddDropdown({
     Title = "Allowed Badges",
-    Options = ATLAS_FIELDS,
+    Options = BSS_BADGES,
     Width = 200,
     Multi = true,
     SelectAll = true,
@@ -3666,19 +3788,19 @@ registerBound("MovementMode", Movement:AddDropdown({
 }))
 registerBound("UseRedCannon", addToggle(Movement, "Use Red Cannon", false, function(val)
     State.UseRedCannon = val
-end, false))
+end, true))
 registerBound("UseJumpShortcuts", addToggle(Movement, "Use Jump Shortcuts", false, function(val)
     State.UseJumpShortcuts = val
-end, false))
+end, true))
 registerBound("WalkSpeedEnabled", addToggle(Movement, "Enable Walk Speed", State.WalkSpeedEnabled, function(val)
     State.WalkSpeedEnabled = val
-end, false))
+end, true))
 registerBound("DynamicWalkSpeed", addToggle(Movement, "Dynamic Walk Speed", false, function(val)
     State.DynamicWalkSpeed = val
     if MultiplierSlider then
         MultiplierSlider:SetVisible(val)
     end
-end, false))
+end, true))
 registerBound("WalkSpeed", Movement:AddSlider({
     Title = "Walk Speed",
     Min = 16,
@@ -4078,12 +4200,13 @@ flagToggle(DebugSec, "Farm Multiple Fields", "FarmMultipleFields", false)
 registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
     setMobileToggle(val)
 end, false), setMobileToggle)
-registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, function(val)
+local function setShowConsole(val)
     State.ShowConsole = val
     pcall(function()
         game:GetService("StarterGui"):SetCore("DevConsoleVisible", val)
     end)
-end, false))
+end
+registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, setShowConsole, false), setShowConsole)
 flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, "Automatically rejoins the server if disconnected.")
 
 local Detected = DebugTab:AddSection("Detected Features", "left", true)
@@ -4161,15 +4284,7 @@ task.spawn(function()
         ServerUptimeLabel:Set("Server Uptime: " .. formatClock(okServerTime and serverTime or 0))
         HoneyLabel:Set("Session Honey: " .. formatNum(st.sessionHoney))
         HphLabel:Set("Honey per Hour: " .. formatNum(st.honeyPerHour))
-        local okCount, total = pcall(function()
-            local n = 0
-            local sprouts = workspace:FindFirstChild("Sprouts")
-            if sprouts then
-                n = #sprouts:GetChildren()
-            end
-            return n
-        end)
-        AmountLeftLabel:Set("Amount Left: " .. tostring(okCount and total or "?"))
+        AmountLeftLabel:Set("Amount Left: " .. tostring(tonumber(State.PlantAmount) or 0))
         task.wait(1)
     end
 end)
@@ -4180,6 +4295,14 @@ stopEverything = function()
     end
     NeverEngine:CancelMovement()
     Window:Notify("Never", "Stop Everything: all farm and combat features disabled.", 3)
+end
+
+if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
+    if configs[configMeta.autoload] then
+        applyConfig(configMeta.autoload)
+    elseif LocalPlayer and configMeta.autoload == LocalPlayer.Name and configs[selectedConfig] then
+        applyConfig(selectedConfig)
+    end
 end
 
 NeverEngine:Start()
