@@ -1993,6 +1993,15 @@ local function getBestToken(
                     if isTokenLink and State.PrioritizeTokenLinks then
                         score += 1000
                     end
+                    local tokenLabel = tostring(child:GetAttribute("TokenName") or child:GetAttribute("Name") or "")
+                    if tokenLabel ~= "" then
+                        if isInSelectedList(State.PriorityTokens, tokenLabel) and type(State.PriorityTokens) == "table" and #State.PriorityTokens > 0 then
+                            score += 650
+                        end
+                        if State.FastTweenToRares and isInSelectedList(State.RaresList, tokenLabel) and type(State.RaresList) == "table" and #State.RaresList > 0 then
+                            score += 1200
+                        end
+                    end
 
                     if score > bestScore then
                         bestScore = score
@@ -2269,12 +2278,20 @@ local function stepAntiLag()
     end
     lastAntiLagSweep = now
 
-    if State.HideTokens then
+    if State.HideTokens or State.HideDupedTokens then
         local collectibles = Workspace:FindFirstChild("Collectibles")
         if collectibles then
-            for _, item in ipairs(collectibles:GetDescendants()) do
-                if item:IsA("BasePart") or item:IsA("Decal") then
-                    pcall(function() item.Transparency = 1 end)
+            for _, item in ipairs(collectibles:GetChildren()) do
+                local isDuped = item:GetAttribute("Duped") == true or string.find(string.lower(item.Name), "duped", 1, true) ~= nil
+                if State.HideTokens or (State.HideDupedTokens and isDuped) then
+                    if item:IsA("BasePart") then
+                        pcall(function() item.Transparency = 1 end)
+                    end
+                    for _, desc in ipairs(item:GetDescendants()) do
+                        if desc:IsA("BasePart") or desc:IsA("Decal") then
+                            pcall(function() desc.Transparency = 1 end)
+                        end
+                    end
                 end
             end
         end
