@@ -5033,6 +5033,18 @@ local function formatNum(n)
     return s
 end
 
+local function formatHoney(n)
+    local num = tonumber(n) or 0
+    if num >= 1e12 then
+        return string.format("%.1fT", num / 1e12)
+    elseif num >= 1e9 then
+        return string.format("%.1fB", num / 1e9)
+    elseif num >= 1e6 then
+        return string.format("%.1fM", num / 1e6)
+    end
+    return formatNum(num)
+end
+
 local function formatClock(seconds)
     local sec = math.max(0, math.floor(tonumber(seconds) or 0))
     return string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
@@ -5048,8 +5060,8 @@ task.spawn(function()
             return workspace.DistributedGameTime
         end)
         ServerUptimeLabel:Set("Server Uptime: " .. formatClock(okServerTime and serverTime or 0))
-        HoneyLabel:Set("Session Honey: " .. formatNum(st.sessionHoney))
-        HphLabel:Set("Honey per Hour: " .. formatNum(st.honeyPerHour))
+        HoneyLabel:Set("Session Honey: " .. formatHoney(st.sessionHoney))
+        HphLabel:Set("Honey per Hour: " .. formatHoney(st.honeyPerHour))
         AmountLeftLabel:Set("Amount Left: " .. tostring(tonumber(State.PlantAmount) or 0))
 
         local buckets = st.hourlyBuckets or {}
