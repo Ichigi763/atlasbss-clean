@@ -1510,12 +1510,16 @@ local function updateHoneyTracker()
         return
     end
     if currentHoney > Engine._lastHoney then
-        Engine._sessionHoney = (Engine._sessionHoney or 0) + (currentHoney - Engine._lastHoney)
+        local delta = currentHoney - Engine._lastHoney
+        Engine._sessionHoney = (Engine._sessionHoney or 0) + delta
+        Engine._hourlyBuckets = Engine._hourlyBuckets or {}
+        local hourIdx = math.floor(math.max(0, os.clock() - (Engine._startTime or os.clock())) / 3600) + 1
+        Engine._hourlyBuckets[hourIdx] = (Engine._hourlyBuckets[hourIdx] or 0) + delta
     end
     Engine._lastHoney = currentHoney
 end
 
-function Engine:GetStats(): { uptimeSeconds: number, sessionHoney: number, honeyPerHour: number }
+function Engine:GetStats(): { uptimeSeconds: number, sessionHoney: number, honeyPerHour: number, hourlyBuckets: { number } }
     updateHoneyTracker()
     local uptimeSeconds = if self._running and self._startTime > 0 then math.max(0, os.clock() - self._startTime) else 0
     local sessionHoney = self._sessionHoney or 0
@@ -1525,6 +1529,7 @@ function Engine:GetStats(): { uptimeSeconds: number, sessionHoney: number, honey
         uptimeSeconds = uptimeSeconds,
         sessionHoney = sessionHoney,
         honeyPerHour = honeyPerHour,
+        hourlyBuckets = Engine._hourlyBuckets or {},
     }
 end
 
@@ -3096,7 +3101,20 @@ local function stepAutoFarm()
     end
 
     if bestToken and bestToken.Parent and tokenScore >= bestParticleScore then
-        dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk", bestToken)
+        local isRareTarget = false
+        if State.FastTweenToRares then
+            local tokenLabel = tostring(bestToken:GetAttribute("TokenName") or bestToken:GetAttribute("Name") or "")
+            local isSticker = bestToken:FindFirstChild("Spots") ~= nil
+            if isSticker or (tokenLabel ~= "" and type(State.RaresList) == "table" and isInSelectedList(State.RaresList, tokenLabel)) then
+                isRareTarget = true
+            end
+        end
+        if isRareTarget then
+            Engine._fastTweenBoost = true
+            dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Tween", bestToken)
+        else
+            dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk", bestToken)
+        end
         return
     elseif bestParticlePos then
         if (hrp.Position - bestParticlePos).Magnitude > 3.5 then
@@ -3949,18 +3967,130 @@ for _, entry in ipairs(combatFlags) do
     end, true))
 end
 
--- 4. Remaining Atlas tabs (layout only in V0.3)
+-- 4. Remaining Atlas tabs (Webhook working; Quests/Planters/Toys/RBC awaiting UI dump)
 for _, tabInfo in ipairs({
     { "Quests", "☰" },
     { "Planters", "✿" },
     { "Toys", "◈" },
     { "RBC", "◉" },
-    { "Webhook", "⚑" },
 }) do
     local tab = Window:AddTab(tabInfo[1], tabInfo[2])
     local sec = tab:AddSection(tabInfo[1], "full", true)
     sec:AddLabel("Coming in a later Never update.")
 end
+
+local WebhookTab = Window:AddTab("Webhook", "⚑")
+local WebhookSec = WebhookTab:AddSection("Webhook Settings", "left", true)
+local WebhookGraphSec = WebhookTab:AddSection("Hourly Graph (Natro Style)", "right", true)
+
+local function sendDiscordWebhook(isTest)
+    local url = tostring(State.WebhookUrl or "")
+    if url == "" or not string.find(url, "https://", 1, true) then
+        if isTest then
+            Window:Notify("Webhook", "Enter a valid Discord Webhook URL first.", 3)
+        end
+        return
+    end
+    local reqFn = (type(request) == "function" and request)
+        or (type(http_request) == "function" and http_request)
+        or (syn and type(syn.request) == "function" and syn.request)
+    if not reqFn then
+        if isTest then
+            Window:Notify("Webhook", "Executor HTTP request() not available.", 3)
+        end
+        return
+    end
+    local st = NeverEngine:GetStats()
+    local who = State.AnonymousMode and "Anonymous" or (LocalPlayer and LocalPlayer.Name or "Player")
+    local labels = {}
+    local values = {}
+    local buckets = st.hourlyBuckets or {}
+    local count = math.max(1, #buckets)
+    for i = 1, count do
+        table.insert(labels, "H" .. tostring(i))
+        table.insert(values, math.floor((buckets[i] or 0) / 1000))
+    end
+    local embed = {
+        title = "Never V0.3 — Hourly Report (" .. who .. ")",
+        color = 2706042,
+        fields = {
+            { name = "Session Honey", value = tostring(math.floor(st.sessionHoney or 0)), inline = true },
+            { name = "Honey / Hour", value = tostring(math.floor(st.honeyPerHour or 0)), inline = true },
+            { name = "Field", value = tostring(State.SelectedField or "None"), inline = true },
+        },
+        footer = { text = "Never V0.3 | Uptime: " .. tostring(math.floor(st.uptimeSeconds or 0)) .. "s" },
+    }
+    if State.WebhookHourlyGraph ~= false then
+        local chartCfg = {
+            type = "bar",
+            data = {
+                labels = labels,
+                datasets = { { label = "Honey (K/hr)", data = values, backgroundColor = "rgba(41, 74, 122, 0.9)" } },
+            },
+        }
+        local okChart, chartJson = pcall(function()
+            return game:GetService("HttpService"):JSONEncode(chartCfg)
+        end)
+        if okChart and type(chartJson) == "string" then
+            local encoded = game:GetService("HttpService"):UrlEncode(chartJson)
+            embed.image = { url = "https://quickchart.io/chart?w=600&h=260&bkg=rgb(21,22,23)&c=" .. encoded }
+        end
+    end
+    local okBody, body = pcall(function()
+        return game:GetService("HttpService"):JSONEncode({ embeds = { embed } })
+    end)
+    if okBody and type(body) == "string" then
+        task.spawn(function()
+            local okReq = pcall(reqFn, {
+                Url = url,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = body,
+            })
+            if isTest then
+                Window:Notify("Webhook", okReq and "Test webhook sent!" or "Webhook request failed.", 3)
+            end
+        end)
+    end
+end
+
+registerBound("WebhookUrl", WebhookSec:AddTextBox({
+    Title = "Discord Webhook URL",
+    Default = "",
+    Full = true,
+    Callback = function(val)
+        State.WebhookUrl = tostring(val or "")
+    end,
+}))
+registerBound("WebhookEnabled", addToggle(WebhookSec, "Enable Webhook", false, function(val)
+    State.WebhookEnabled = val
+end, false))
+registerBound("WebhookInterval", WebhookSec:AddSlider({
+    Title = "Report Interval (minutes)",
+    Min = 1,
+    Max = 60,
+    Default = 60,
+    Callback = function(val)
+        State.WebhookInterval = val
+    end,
+}))
+registerBound("WebhookHourlyGraph", addToggle(WebhookSec, "Include Hourly Graph", true, function(val)
+    State.WebhookHourlyGraph = val
+end, false))
+WebhookSec:AddButton({
+    Title = "Test Webhook",
+    Callback = function()
+        sendDiscordWebhook(true)
+    end,
+})
+
+local HourlyGraphLabels = {
+    WebhookGraphSec:AddLabel("Hourly Honey (K) — Natro Style:"),
+    WebhookGraphSec:AddLabel("H1: 0"),
+    WebhookGraphSec:AddLabel("H2: 0"),
+    WebhookGraphSec:AddLabel("H3: 0"),
+    WebhookGraphSec:AddLabel("H4: 0"),
+}
 
 -- 5. Config (Atlas v1.0 layout: Movement left, Settings right)
 local ConfigTab = Window:AddTab("Config", "⚙")
@@ -4259,6 +4389,9 @@ Settings:AddTextBox({
 
 local blackOverlayGui = nil
 local function setDisable3DRender(enabled)
+    pcall(function()
+        game:GetService("RunService"):Set3dRenderingEnabled(not enabled)
+    end)
     if enabled then
         if not blackOverlayGui then
             local sg = Instance.new("ScreenGui")
@@ -4503,7 +4636,17 @@ end
 local DebugTab = Window:AddTab("Debug", "⚑")
 
 local DebugSec = DebugTab:AddSection("Debug", "left", true)
-flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, "Hides your username from Never UI and player lists.")
+local function setAnonymousMode(val)
+    State.AnonymousMode = val
+    pcall(function()
+        local char = LocalPlayer and LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.DisplayDistanceType = val and Enum.HumanoidDisplayDistanceType.None or Enum.HumanoidDisplayDistanceType.Viewer
+        end
+    end)
+end
+registerBound("AnonymousMode", addToggle(DebugSec, "Anonymous Mode", false, setAnonymousMode, false, "Hides your username in Never UI, nametag, and webhooks."), setAnonymousMode)
 registerBound("FarmMultipleFields", addToggle(DebugSec, "Farm Multiple Fields", false, function(val)
     State.FarmMultipleFields = val
     updateMultiFieldVisibility(val)
@@ -4561,7 +4704,12 @@ registerBound("HideBSSUI", addToggle(AntiLag, "Hide BSS UI", false, function(val
     State.HideBSSUI = val
     setHideBSSUI(val)
 end, false), setHideBSSUI)
-flagToggle(AntiLag, "Anti Lag", "AntiLag", false)
+registerBound("AntiLag", addToggle(AntiLag, "Anti Lag", false, function(val)
+    State.AntiLag = val
+    pcall(function()
+        game:GetService("Lighting").GlobalShadows = not val
+    end)
+end, false))
 
 local statsRunning = true
 local function formatNum(n)
@@ -4579,6 +4727,7 @@ local function formatClock(seconds)
     return string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
 end
 
+local lastWebhookSentAt = os.clock()
 task.spawn(function()
     while statsRunning do
         local st = NeverEngine:GetStats()
@@ -4590,6 +4739,28 @@ task.spawn(function()
         HoneyLabel:Set("Session Honey: " .. formatNum(st.sessionHoney))
         HphLabel:Set("Honey per Hour: " .. formatNum(st.honeyPerHour))
         AmountLeftLabel:Set("Amount Left: " .. tostring(tonumber(State.PlantAmount) or 0))
+
+        local buckets = st.hourlyBuckets or {}
+        local maxBucket = 1
+        for i = 1, 4 do
+            local v = buckets[i] or 0
+            if v > maxBucket then maxBucket = v end
+        end
+        for i = 1, 4 do
+            local v = buckets[i] or 0
+            local bars = math.floor((v / maxBucket) * 12 + 0.5)
+            local barStr = string.rep("#", bars)
+            HourlyGraphLabels[i + 1]:Set(string.format("H%d: %s (%s)", i, barStr ~= "" and barStr or ".", formatNum(v)))
+        end
+
+        if State.WebhookEnabled then
+            local intervalSec = math.max(1, tonumber(State.WebhookInterval) or 60) * 60
+            if os.clock() - lastWebhookSentAt >= intervalSec then
+                lastWebhookSentAt = os.clock()
+                sendDiscordWebhook(false)
+            end
+        end
+
         task.wait(1)
     end
 end)
