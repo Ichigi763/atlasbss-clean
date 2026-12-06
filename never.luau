@@ -487,6 +487,10 @@ function NeverUI:CreateWindow(options)
 				LayoutOrder = column.count,
 				AutomaticSize = Enum.AutomaticSize.Y,
 			}, column.inner)
+			create("UIListLayout", {
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, -2),
+			}, folder)
 
 			local header = create("TextButton", {
 				Name = "TextButton",
@@ -499,6 +503,7 @@ function NeverUI:CreateWindow(options)
 				TextSize = 13,
 				TextColor3 = C.Muted,
 				TextXAlignment = Enum.TextXAlignment.Left,
+				LayoutOrder = 1,
 				ZIndex = 2,
 			}, folder)
 			corner(header, 4)
@@ -516,12 +521,12 @@ function NeverUI:CreateWindow(options)
 
 			local box = create("Frame", {
 				Name = "Box",
-				Position = UDim2.fromOffset(0, 21),
 				Size = UDim2.new(1, 0, 0, 0),
 				BackgroundColor3 = Color3.fromRGB(163, 162, 165),
 				BackgroundTransparency = 0.96,
 				BorderSizePixel = 0,
 				AutomaticSize = Enum.AutomaticSize.Y,
+				LayoutOrder = 2,
 			}, folder)
 			corner(box, 4)
 			create("UIPadding", {
@@ -1940,6 +1945,7 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
 
     -- Scan PoppablePlants (Blooms) in Workspace.Happenings.PoppablePlants
     if State.FarmBlooms then
+        local halfX, halfZ = fieldSize.X * 0.5, fieldSize.Z * 0.5
         local happenings = Workspace:FindFirstChild("Happenings")
         local poppable = happenings and happenings:FindFirstChild("PoppablePlants")
         if poppable then
@@ -2169,7 +2175,7 @@ local function getGuidingStarField(): string?
                             nearestField = fieldName
                         end
                     end
-                    if nearestField and nearestDist < 120 then
+                    if nearestField and nearestDist < 120 and isInSelectedList(State.GuidingAllowedFields, nearestField) then
                         return nearestField
                     end
                 end
@@ -2296,7 +2302,7 @@ end
 
 local lastAntiLagSweep = 0
 local function stepAntiLag()
-    if not (State.AntiLag or State.HideTokens or State.HideParticles or State.HideBees or State.HideFlowers or State.DestroyBalloons or State.DestroyTextures or State.DestroyDecorations) then
+    if not (State.AntiLag or State.HideTokens or State.HideParticles or State.HideBees or State.HideFlowers or State.HideMarks or State.HidePreciseTargets or State.HideDupedTokens or State.DestroyBalloons or State.DestroyTextures or State.DestroyDecorations) then
         return
     end
     local now = os.clock()
@@ -2789,6 +2795,9 @@ local function stepAutoConvert(hrp: BasePart): boolean
     local isFull = capacity > 0 and pollen >= (capacity * math.min(percent / 100, 0.995))
 
     if not Engine._converting then
+        if Engine._convertRetryAt and os.clock() < Engine._convertRetryAt then
+            return false
+        end
         if State.ConvertOnlyInField then
             local fCF, fSize = getFieldData(State.SelectedField or "Dandelion Field")
             local fDist = Vector3.new(hrp.Position.X - fCF.Position.X, 0, hrp.Position.Z - fCF.Position.Z).Magnitude
@@ -2855,10 +2864,16 @@ local function stepAutoConvert(hrp: BasePart): boolean
         Engine._lastPollenSample = pollen
         Engine._lastPollenTime = now
         Engine._toggleAttempts = 0
-    elseif (now - Engine._lastPollenTime >= 1.5) and ((Engine._toggleAttempts or 0) < 2) then
-        Engine._toggleAttempts = (Engine._toggleAttempts or 0) + 1
-        Engine._lastPollenTime = now
-        fireToggleHoneyMaking()
+    elseif (now - Engine._lastPollenTime >= 1.5) then
+        if (Engine._toggleAttempts or 0) < 2 then
+            Engine._toggleAttempts = (Engine._toggleAttempts or 0) + 1
+            Engine._lastPollenTime = now
+            fireToggleHoneyMaking()
+        else
+            Engine._converting = false
+            Engine._convertRetryAt = now + 3
+            return false
+        end
     end
 
     return true
@@ -3011,22 +3026,45 @@ local function stepAutoFarm()
     local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5
 
     if horizontalDistToField > fieldRadius + 5 or verticalDistToField > 24 then
-        if State.UseRedCannon and horizontalDistToField > 180 and (os.clock() - (Engine._lastCannonAt or 0) >= 12) then
+        if State.UseRedCannon and not Engine._cannonDisabled and horizontalDistToField > 180 and (os.clock() - (Engine._lastCannonAt or 0) >= 6) then
             local toys = Workspace:FindFirstChild("Toys")
             local cannon = toys and toys:FindFirstChild("Red Cannon")
             local cannonPos = cannon and getInstancePosition(cannon)
-            if cannonPos and (hrp.Position - cannonPos).Magnitude < 160 then
+            local landingEst = Vector3.new(77, 181, -165)
+            local cannonDist = cannonPos and (hrp.Position - cannonPos).Magnitude or math.huge
+            local directDist = (hrp.Position - fieldCFrame.Position).Magnitude
+            local savedDist = cannonDist + (landingEst - fieldCFrame.Position).Magnitude + 50
+            if cannonPos and cannonDist < 160 and directDist > savedDist then
                 Engine._lastCannonAt = os.clock()
+                Engine._isMoving = true
                 task.spawn(function()
-                    Engine:MoveTo(CFrame.new(cannonPos + Vector3.new(0, 3, 0)))
+                    local okMove = Engine:MoveTo(CFrame.new(cannonPos + Vector3.new(0, 3, 0)))
+                    Engine._isMoving = true
+                    local startPos = hrp.Position
                     local events = ReplicatedStorage:FindFirstChild("Events")
                     local toyEvent = events and events:FindFirstChild("ToyEvent")
-                    if toyEvent and toyEvent:IsA("RemoteEvent") then
-                        pcall(function()
+                    local okFire = false
+                    if okMove and toyEvent and toyEvent:IsA("RemoteEvent") then
+                        okFire = pcall(function()
                             toyEvent:FireServer("Red Cannon")
                         end)
                     end
-                    task.wait(1.0)
+                    local launched = false
+                    if okFire then
+                        local t0 = os.clock()
+                        while Engine._running and not Engine._isRespawning and (os.clock() - t0) < 2 do
+                            local curHrp = getRootPart()
+                            if curHrp and ((curHrp.Position - startPos).Magnitude > 40 or curHrp.Position.Y > startPos.Y + 30) then
+                                launched = true
+                                break
+                            end
+                            RunService.Heartbeat:Wait()
+                        end
+                    end
+                    if not launched then
+                        Engine._cannonDisabled = true
+                    end
+                    Engine._isMoving = false
                     if Engine._running and not Engine._isRespawning then
                         Engine:MoveTo(fieldCFrame)
                     end
@@ -3078,7 +3116,7 @@ local function stepAutoFarm()
     local now = os.clock()
     if now - Engine._lastWanderTime >= WANDER_INTERVAL then
         Engine._lastWanderTime = now
-        if State.UsePattern then
+        if State.UsePattern and isInSelectedList(State.NatroAllowedFields, fieldName) then
             local patPos = getNextPatternPoint(fieldCFrame, fieldSize)
             if not isPositionNearHazard(patPos, particleScan.hazards) then
                 dispatchMove(CFrame.new(patPos), "Walk")
