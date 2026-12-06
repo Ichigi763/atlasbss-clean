@@ -1212,6 +1212,7 @@ local LocalPlayer = Players.LocalPlayer
 -- UI-Bindable State Table (defaults applied; mutate directly or bind via Engine:SetState)
 local State = {
     -- Core Farming & Movement
+    StopEverything = false,
     AutoFarm = false,
     AutoSprinkler = false,
     AutoDig = false,
@@ -3226,6 +3227,10 @@ function Engine:Start()
         updateHoneyTracker()
         updateWalkSpeed()
         stepAntiLag()
+        if State.StopEverything then
+            Engine._converting = false
+            return
+        end
         stepAutoSprinkler()
         stepAutoPlantSprout()
         stepBadges()
@@ -3312,14 +3317,13 @@ HomeSec:AddSpacer(20)
 local HoneyLabel = HomeSec:AddLabel("Session Honey: 0")
 local HphLabel = HomeSec:AddLabel("Honey per Hour: 0")
 
-local stopEverything
 local stopToggle
-stopToggle = addToggle(HomeSec, "Stop Everything", false, function(val)
-    if val and stopEverything then
-        stopEverything()
-        stopToggle:Set(false, true)
+stopToggle = registerBound("StopEverything", addToggle(HomeSec, "Stop Everything", false, function(val)
+    State.StopEverything = val == true
+    if val then
+        NeverEngine:CancelMovement()
     end
-end, false)
+end, false))
 
 -- 2. Farming
 local FarmingTab = Window:AddTab("Farming", "⌂")
@@ -4589,14 +4593,6 @@ task.spawn(function()
         task.wait(1)
     end
 end)
-
-stopEverything = function()
-    for _, toggle in ipairs(FeatureToggles) do
-        toggle:Set(false)
-    end
-    NeverEngine:CancelMovement()
-    Window:Notify("Never", "Stop Everything: all farm and combat features disabled.", 3)
-end
 
 if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
     if configs[configMeta.autoload] then
