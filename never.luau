@@ -693,7 +693,7 @@ function NeverUI:CreateWindow(options)
 				}, button)
 
 				if cfg.Info then
-					create("ImageButton", {
+					local indicator = create("ImageButton", {
 						Name = "Indicator",
 						Position = UDim2.new(1, -15, 0, 3),
 						Size = UDim2.fromOffset(15, 15),
@@ -703,6 +703,10 @@ function NeverUI:CreateWindow(options)
 						ImageColor3 = Color3.new(1, 1, 1),
 						ImageTransparency = 0.5,
 					}, row)
+					indicator.MouseButton1Click:Connect(function()
+						local msg = type(cfg.Info) == "string" and cfg.Info or (toggleTitle .. " info")
+						Window:Notify(toggleTitle, msg, 3)
+					end)
 				end
 
 				local function apply(state, silent)
@@ -1048,8 +1052,14 @@ function NeverUI:CreateWindow(options)
 				function data:Set(option, silent)
 					if multi then
 						selectedSet = {}
-						for _, name in ipairs(type(option) == "table" and option or {}) do
-							selectedSet[name] = true
+						if type(option) == "table" then
+							for k, v in pairs(option) do
+								if type(k) == "number" and type(v) == "string" then
+									selectedSet[v] = true
+								elseif type(k) == "string" and v == true then
+									selectedSet[k] = true
+								end
+							end
 						end
 						buildOptions()
 						if not silent and type(cfg.Callback) == "function" then
@@ -1173,10 +1183,26 @@ local LocalPlayer = Players.LocalPlayer
 local State = {
     -- Core Farming & Movement
     AutoFarm = false,
+    AutoSprinkler = false,
     AutoDig = false,
     SelectedField = "Sunflower Field",
     MovementMode = "Tween", -- "Tween" | "Walk"
     TweenSpeed = 65,
+    UseRedCannon = false,
+    UseJumpShortcuts = false,
+    DynamicWalkSpeed = false,
+    WalkSpeedMultiplier = 1.5,
+    RunWithoutAutofarm = false,
+    FastShowerTween = false,
+    FastCoconutTween = false,
+    FastTweenToRares = false,
+    UsePattern = false,
+    NatroPattern = "CornerXSnake",
+    NatroPatternStart = "Center",
+    PatternLength = 6,
+    PatternWidth = 4,
+    FieldPosition = "Left",
+    AutoClaimBadges = false,
 
     -- Token Collection
     CollectTokens = true,
@@ -1533,6 +1559,8 @@ function Engine:MoveTo(targetCFrame: CFrame): boolean
         hum:MoveTo(targetCFrame.Position)
 
         local startTime = os.clock()
+        local lastPos = hrp.Position
+        local lastProgressTime = startTime
         local maxDuration = math.max(2, (hrp.Position - targetCFrame.Position).Magnitude / math.max(hum.WalkSpeed, 16) + 2)
 
         while self._running and not self._isRespawning and self._moveGeneration == myGen and not waitDone do
@@ -1541,6 +1569,15 @@ function Engine:MoveTo(targetCFrame: CFrame): boolean
             end
             if os.clock() - startTime > maxDuration then
                 break
+            end
+            if State.UseJumpShortcuts then
+                if (hrp.Position - lastPos).Magnitude > 1.5 then
+                    lastPos = hrp.Position
+                    lastProgressTime = os.clock()
+                elseif os.clock() - lastProgressTime > 0.6 then
+                    hum.Jump = true
+                    lastProgressTime = os.clock()
+                end
             end
             if (hrp.Position - targetCFrame.Position).Magnitude <= 3 then
                 reached = true
@@ -1555,6 +1592,10 @@ function Engine:MoveTo(targetCFrame: CFrame): boolean
         completed = reached
     else
         local speed = math.max(tonumber(State.TweenSpeed) or 65, 1)
+        if self._fastTweenBoost then
+            speed = speed * 1.8
+            self._fastTweenBoost = false
+        end
         local distance = (hrp.Position - targetCFrame.Position).Magnitude
 
         if distance <= 1.5 then
@@ -1755,7 +1796,10 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 end
             elseif name == "Crosshair" and inFieldBounds then
                 if State.FarmPrecise or State.StandInPrecise then
-                    local prio = if State.StandInPrecise then 950 else 720
+                    local pollen, capacity = getCoreStats()
+                    local pct = if capacity > 0 then (pollen / capacity) * 100 else 0
+                    local standAt = tonumber(State.StandInPreciseAt) or 75
+                    local prio = if State.StandInPrecise and pct >= standAt then 950 else 720
                     table.insert(result.targets, { pos = pos, priority = prio, kind = "Precise" })
                 end
             elseif name == "AreaRing" and inFieldBounds then
@@ -1769,6 +1813,30 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
             elseif name == "DustBunnyInstance" and inFieldBounds then
                 if State.FarmFuzzBombs then
                     table.insert(result.targets, { pos = pos, priority = 640, kind = "FuzzBomb" })
+                end
+            elseif (name == "Fire" or name == "Flame") and inFieldBounds then
+                if State.FarmFires then
+                    table.insert(result.targets, { pos = pos, priority = 635, kind = "Fire" })
+                end
+            elseif string.find(name, "Petal", 1, true) and inFieldBounds then
+                if State.FarmPetals then
+                    table.insert(result.targets, { pos = pos, priority = 610, kind = "Petal" })
+                end
+            elseif string.find(name, "Bloom", 1, true) and inFieldBounds then
+                if State.FarmBlooms then
+                    table.insert(result.targets, { pos = pos, priority = 630, kind = "Bloom" })
+                end
+            elseif string.find(name, "Cloud", 1, true) and inFieldBounds then
+                if State.FarmUnderClouds then
+                    table.insert(result.targets, { pos = pos, priority = 590, kind = "Cloud" })
+                end
+            elseif string.find(name, "Triangulate", 1, true) and inFieldBounds then
+                if State.FarmTriangulate then
+                    table.insert(result.targets, { pos = pos, priority = 660, kind = "Triangulate" })
+                end
+            elseif (string.find(name, "Puppy", 1, true) or string.find(name, "Tennis", 1, true)) and inFieldBounds then
+                if State.FarmPuppyBall then
+                    table.insert(result.targets, { pos = pos, priority = 670, kind = "PuppyBall" })
                 end
             end
         end
@@ -1869,6 +1937,31 @@ local function getBestToken(
 end
 
 -- World Objectives: Sprouts, Hidden Stickers, Monsters
+local function isInSelectedList(list: any, item: string): boolean
+    if type(list) ~= "table" or #list == 0 then
+        return true
+    end
+    for _, v in ipairs(list) do
+        if v == item then
+            return true
+        end
+    end
+    return false
+end
+
+local function getNearestFieldName(pos: Vector3): string?
+    local nearestField: string? = nil
+    local nearestDist = math.huge
+    for fieldName, cf in pairs(FIELD_FALLBACKS) do
+        local d = (cf.Position - pos).Magnitude
+        if d < nearestDist then
+            nearestDist = d
+            nearestField = fieldName
+        end
+    end
+    return nearestField
+end
+
 local function getActiveSproutPosition(): Vector3?
     if not State.FarmSprouts then
         return nil
@@ -1881,7 +1974,10 @@ local function getActiveSproutPosition(): Vector3?
     for _, sprout in ipairs(sprouts:GetChildren()) do
         local pos = getInstancePosition(sprout)
         if pos then
-            return pos
+            local fieldName = getNearestFieldName(pos)
+            if not fieldName or isInSelectedList(State.SproutAllowedFields, fieldName) then
+                return pos
+            end
         end
     end
     return nil
@@ -2260,6 +2356,16 @@ local function updateWalkSpeed()
 
     if State.WalkSpeedEnabled then
         local targetSpeed = tonumber(State.WalkSpeed) or 50
+        if State.DynamicWalkSpeed then
+            targetSpeed = targetSpeed * (tonumber(State.WalkSpeedMultiplier) or 1.5)
+        end
+        if hum.WalkSpeed ~= targetSpeed then
+            hum.WalkSpeed = targetSpeed
+        end
+    elseif State.DynamicWalkSpeed then
+        local mult = tonumber(State.WalkSpeedMultiplier) or 1.5
+        local base = Engine._defaultWalkSpeed or 16
+        local targetSpeed = base * mult
         if hum.WalkSpeed ~= targetSpeed then
             hum.WalkSpeed = targetSpeed
         end
@@ -2444,14 +2550,48 @@ local function dispatchMove(targetCFrame: CFrame)
     end)
 end
 
+local function firePlayerActive(activeName: string)
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local cmd = events and events:FindFirstChild("PlayerActivesCommand")
+    if cmd and cmd:IsA("RemoteEvent") then
+        pcall(function()
+            cmd:FireServer({ Name = activeName })
+        end)
+    end
+end
+
 -- Auto-Convert Flow
 local function stepAutoConvert(hrp: BasePart): boolean
+    local pollen, capacity = getCoreStats()
+    local bagPct = if capacity > 0 then (pollen / capacity) * 100 else 0
+
+    if State.UseCoconutConvert and bagPct >= (tonumber(State.CoconutAt) or 85) then
+        local now = os.clock()
+        if now - (Engine._lastCoconutActive or 0) >= 10 then
+            Engine._lastCoconutActive = now
+            firePlayerActive("Coconut")
+        end
+    end
+
+    if State.InstantConvert and bagPct >= (tonumber(State.ConvertHoneyAt) or 100) then
+        local now = os.clock()
+        if now - (Engine._lastInstantConvert or 0) >= 8 then
+            Engine._lastInstantConvert = now
+            local itemMap = {
+                ["Micro Converter"] = "Micro-Converter",
+                ["Ticket Converters"] = "Ticket",
+                ["Whirligig"] = "Whirligig",
+            }
+            local activeName = itemMap[tostring(State.InstantConvertType or "Micro Converter")] or "Micro-Converter"
+            firePlayerActive(activeName)
+        end
+    end
+
     if not State.AutoConvert then
         Engine._converting = false
         return false
     end
 
-    local pollen, capacity = getCoreStats()
     local percent = math.clamp(tonumber(State.ConvertHoneyAt) or 100, 1, 100)
     local isFull = capacity > 0 and pollen >= (capacity * math.min(percent / 100, 0.995))
 
@@ -2461,7 +2601,18 @@ local function stepAutoConvert(hrp: BasePart): boolean
             Engine._lastPollenSample = pollen
             Engine._lastPollenTime = os.clock()
             Engine._lastHiveToggle = 0
+            Engine._convertWaitUntil = nil
             Engine:CancelMovement()
+            if State.ResetWhenConverting then
+                local _, _, hiveSpawn = findPlayerHive()
+                if hiveSpawn and (hrp.Position - hiveSpawn.Position).Magnitude > 25 then
+                    local hum = getHumanoid()
+                    if hum then
+                        hum.Health = 0
+                        return true
+                    end
+                end
+            end
         else
             return false
         end
@@ -2475,7 +2626,16 @@ local function stepAutoConvert(hrp: BasePart): boolean
 
     local balloonPending = State.ConvertBalloons and hasActiveHiveBalloon(spawnPos.Position)
     if pollen <= 0 and not balloonPending then
+        if State.WaitBeforeConverting then
+            if not Engine._convertWaitUntil then
+                Engine._convertWaitUntil = os.clock() + (tonumber(State.ConvertWaitTime) or 15)
+                return true
+            elseif os.clock() < Engine._convertWaitUntil then
+                return true
+            end
+        end
         Engine._converting = false
+        Engine._convertWaitUntil = nil
         return false
     end
 
@@ -2502,9 +2662,39 @@ local function stepAutoConvert(hrp: BasePart): boolean
     return true
 end
 
+local PATTERN_OFFSETS: { [string]: { { number } } } = {
+    CornerXSnake = { { -1, -1 }, { 1, -1 }, { 1, -0.33 }, { -1, -0.33 }, { -1, 0.33 }, { 1, 0.33 }, { 1, 1 }, { -1, 1 } },
+    Square = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } },
+    Diamond = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } },
+    Tideshift = { { -1, -0.5 }, { 0, -1 }, { 1, -0.5 }, { 1, 0.5 }, { 0, 1 }, { -1, 0.5 } },
+    E_lol = { { -1, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 1, 1 } },
+}
+
+local function getNextPatternPoint(fieldCFrame: CFrame, fieldSize: Vector3): Vector3
+    local patName = tostring(State.NatroPattern or "CornerXSnake")
+    local pts = PATTERN_OFFSETS[patName] or PATTERN_OFFSETS.CornerXSnake
+    Engine._patternStep = ((Engine._patternStep or 0) % #pts) + 1
+    local pt = pts[Engine._patternStep]
+    local scaleX = math.clamp((tonumber(State.PatternWidth) or 4) / 6, 0.3, 1.0)
+    local scaleZ = math.clamp((tonumber(State.PatternLength) or 6) / 8, 0.3, 1.0)
+    local halfX = math.max((fieldSize.X * 0.5 - 6) * scaleX, 6)
+    local halfZ = math.max((fieldSize.Z * 0.5 - 6) * scaleZ, 6)
+    local anchorX = 0
+    if State.FieldPosition == "Left" then
+        anchorX = -fieldSize.X * 0.15
+    elseif State.FieldPosition == "Right" then
+        anchorX = fieldSize.X * 0.15
+    end
+    return Vector3.new(
+        fieldCFrame.Position.X + anchorX + pt[1] * halfX,
+        fieldCFrame.Position.Y,
+        fieldCFrame.Position.Z + pt[2] * halfZ
+    )
+end
+
 -- Auto-Farm Step (non-blocking dispatch from Heartbeat)
 local function stepAutoFarm()
-    if not State.AutoFarm or Engine._isRespawning then
+    if (not State.AutoFarm and not State.RunWithoutAutofarm) or Engine._isRespawning then
         Engine._converting = false
         return
     end
@@ -2623,9 +2813,20 @@ local function stepAutoFarm()
         return
     end
 
+    -- Auto Sprinkler inside active field
+    if State.AutoSprinkler then
+        local now = os.clock()
+        if Engine._lastSprinklerField ~= fieldName or (now - (Engine._lastSprinklerAt or 0) >= 15) then
+            Engine._lastSprinklerField = fieldName
+            Engine._lastSprinklerAt = now
+            firePlayerActive("Sprinkler Builder")
+        end
+    end
+
     -- 6. Collect best Token or Particle Target inside field
     local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards)
     local bestParticlePos: Vector3? = nil
+    local bestParticleKind: string? = nil
     local bestParticleScore = -math.huge
 
     for _, pTarget in ipairs(particleScan.targets) do
@@ -2635,6 +2836,7 @@ local function stepAutoFarm()
             if score > bestParticleScore then
                 bestParticleScore = score
                 bestParticlePos = pTarget.pos
+                bestParticleKind = pTarget.kind
             end
         end
     end
@@ -2644,15 +2846,27 @@ local function stepAutoFarm()
         return
     elseif bestParticlePos then
         if (hrp.Position - bestParticlePos).Magnitude > 3.5 then
+            if (bestParticleKind == "StarShower" or bestParticleKind == "Meteor") and State.FastShowerTween then
+                Engine._fastTweenBoost = true
+            elseif bestParticleKind == "Coconut" and State.FastCoconutTween then
+                Engine._fastTweenBoost = true
+            end
             dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
         end
         return
     end
 
-    -- 7. Wander within field bounds when idle
+    -- 7. Pattern or Wander within field bounds when idle
     local now = os.clock()
     if now - Engine._lastWanderTime >= WANDER_INTERVAL then
         Engine._lastWanderTime = now
+        if State.UsePattern then
+            local patPos = getNextPatternPoint(fieldCFrame, fieldSize)
+            if not isPositionNearHazard(patPos, particleScan.hazards) then
+                dispatchMove(CFrame.new(patPos))
+                return
+            end
+        end
         local halfX = math.max((fieldSize.X * 0.5) - 6, 6)
         local halfZ = math.max((fieldSize.Z * 0.5) - 6, 6)
 
@@ -2925,7 +3139,7 @@ flagToggle(FarmSec, "Auto Dig", "AutoDig", false)
 local FarmSettings = FarmingTab:AddSection("Farm Settings", "left", true)
 flagToggle(FarmSettings, "Auto Pop Star", "AutoPopStar", true)
 flagToggle(FarmSettings, "Auto Scorching Star", "AutoScorchingStar", true)
-FarmSettings:AddSlider({
+registerBound("MaxScorchingScore", FarmSettings:AddSlider({
     Title = "Maximum Scorching Score",
     Min = 0,
     Max = 100,
@@ -2933,15 +3147,15 @@ FarmSettings:AddSlider({
     Callback = function(val)
         State.MaxScorchingScore = val
     end,
-})
+}))
 flagToggle(FarmSettings, "Auto Line Up X-Flame", "AutoLineUpXFlame", false)
 flagToggle(FarmSettings, "Auto Gummy Star", "AutoGummyStar", true)
 flagToggle(FarmSettings, "Farm Blooms", "FarmBlooms", false)
 flagToggle(FarmSettings, "Farm Petals", "FarmPetals", true)
 flagToggle(FarmSettings, "Farm Bubbles", "FarmBubbles", false)
 flagToggle(FarmSettings, "Farm Coconuts", "FarmCoconuts", true)
-flagToggle(FarmSettings, "Farm Combo Coconuts", "FarmComboCoconuts", true, true)
-FarmSettings:AddSlider({
+flagToggle(FarmSettings, "Farm Combo Coconuts", "FarmComboCoconuts", true, "Prioritizes combo coconuts when active.")
+registerBound("MaxComboAmount", FarmSettings:AddSlider({
     Title = "Maximum Combo Amount",
     Min = 0,
     Max = 100,
@@ -2949,10 +3163,10 @@ FarmSettings:AddSlider({
     Callback = function(val)
         State.MaxComboAmount = val
     end,
-})
+}))
 flagToggle(FarmSettings, "Change Field During Combo (Alt)", "ChangeFieldDuringCombo", false)
 flagToggle(FarmSettings, "Farm Duped Tokens", "FarmDupedTokens", true)
-FarmSettings:AddSlider({
+registerBound("SmileyWait", FarmSettings:AddSlider({
     Title = "Smiley Token Wait Duration (secs)",
     Min = 0,
     Max = 8,
@@ -2960,7 +3174,7 @@ FarmSettings:AddSlider({
     Callback = function(val)
         State.SmileyWait = val
     end,
-})
+}))
 flagToggle(FarmSettings, "Farm Fires", "FarmFires", false)
 flagToggle(FarmSettings, "Farm Fireflies", "FarmFireflies", false)
 flagToggle(FarmSettings, "Farm Fuzz Bombs", "FarmFuzzBombs", false)
@@ -2969,8 +3183,8 @@ flagToggle(FarmSettings, "Farm Marks", "FarmMarks", false)
 flagToggle(FarmSettings, "Farm Meteor Showers", "FarmMeteorShowers", false)
 flagToggle(FarmSettings, "Farm Precise", "FarmPrecise", true)
 flagToggle(FarmSettings, "Farm Precise Mark", "FarmPreciseMark", true)
-flagToggle(FarmSettings, "Track Precise", "TrackPrecise", false, true)
-FarmSettings:AddSlider({
+flagToggle(FarmSettings, "Track Precise", "TrackPrecise", false, "Tracks Precise Bee targets across the field.")
+registerBound("PreciseMin", FarmSettings:AddSlider({
     Title = "Minimum Time Left To Farm Precise (secs)",
     Min = 0,
     Max = 60,
@@ -2978,7 +3192,7 @@ FarmSettings:AddSlider({
     Callback = function(val)
         State.PreciseMin = val
     end,
-})
+}))
 flagToggle(FarmSettings, "Farm Puppy Ball", "FarmPuppyBall", true)
 flagToggle(FarmSettings, "Farm Showers", "FarmShowers", true)
 flagToggle(FarmSettings, "Farm Triangulate", "FarmTriangulate", false)
@@ -2986,7 +3200,7 @@ flagToggle(FarmSettings, "Farm Under Clouds", "FarmUnderClouds", true)
 flagToggle(FarmSettings, "Farm Under Balloons", "FarmUnderBalloons", false)
 flagToggle(FarmSettings, "Ignore Honey Tokens", "IgnoreHoneyTokens", false)
 flagToggle(FarmSettings, "Farm Near Position", "FarmNearPosition", false)
-FarmSettings:AddDropdown({
+registerBound("FieldPosition", FarmSettings:AddDropdown({
     Title = "Field Position",
     Options = { "Left", "Right", "Center" },
     Default = "Left",
@@ -2994,8 +3208,8 @@ FarmSettings:AddDropdown({
     Callback = function(val)
         State.FieldPosition = val
     end,
-})
-FarmSettings:AddDropdown({
+}))
+registerBound("PriorityTokens", FarmSettings:AddDropdown({
     Title = "Priority Tokens",
     Options = {
         "Baby Love", "Bitterberry", "Blue Boost", "Blueberry", "Coconut", "Festive Gift",
@@ -3007,8 +3221,11 @@ FarmSettings:AddDropdown({
     Width = 200,
     Multi = true,
     Icons = false,
-})
-FarmSettings:AddDropdown({
+    Callback = function(list)
+        State.PriorityTokens = list
+    end,
+}))
+registerBound("AllowedDupedTokens", FarmSettings:AddDropdown({
     Title = "Allowed Duped Tokens",
     Options = {
         "Baby Love", "Blue Boost", "Festive Gift", "Flame Fuel", "Focus", "Fuzz Bombs",
@@ -3019,11 +3236,14 @@ FarmSettings:AddDropdown({
     Width = 200,
     Multi = true,
     Icons = false,
-})
+    Callback = function(list)
+        State.AllowedDupedTokens = list
+    end,
+}))
 
 local ConvertSettings = FarmingTab:AddSection("Convert Settings", "left", true)
 flagToggle(ConvertSettings, "Convert Honey", "AutoConvert", true)
-ConvertSettings:AddSlider({
+registerBound("ConvertHoneyAt", ConvertSettings:AddSlider({
     Title = "Convert Honey At",
     Min = 0,
     Max = 100,
@@ -3031,9 +3251,9 @@ ConvertSettings:AddSlider({
     Callback = function(val)
         State.ConvertHoneyAt = val
     end,
-})
+}))
 flagToggle(ConvertSettings, "Convert Hive Balloon", "ConvertBalloons", false)
-ConvertSettings:AddSlider({
+registerBound("ConvertBalloonAt", ConvertSettings:AddSlider({
     Title = "Convert Balloon At (blessing minutes)",
     Min = 0,
     Max = 60,
@@ -3041,9 +3261,9 @@ ConvertSettings:AddSlider({
     Callback = function(val)
         State.ConvertBalloonAt = val
     end,
-})
+}))
 flagToggle(ConvertSettings, "Wait Before Converting", "WaitBeforeConverting", false)
-ConvertSettings:AddSlider({
+registerBound("ConvertWaitTime", ConvertSettings:AddSlider({
     Title = "Time To Wait (seconds)",
     Min = 0,
     Max = 64,
@@ -3051,9 +3271,9 @@ ConvertSettings:AddSlider({
     Callback = function(val)
         State.ConvertWaitTime = val
     end,
-})
+}))
 flagToggle(ConvertSettings, "Stand In Precise Crosshair", "StandInPrecise", true)
-ConvertSettings:AddSlider({
+registerBound("StandInPreciseAt", ConvertSettings:AddSlider({
     Title = "Stand In Precise Crosshair At",
     Min = 0,
     Max = 100,
@@ -3061,9 +3281,9 @@ ConvertSettings:AddSlider({
     Callback = function(val)
         State.StandInPreciseAt = val
     end,
-})
+}))
 flagToggle(ConvertSettings, "Use Coconut To Convert", "UseCoconutConvert", false)
-ConvertSettings:AddSlider({
+registerBound("CoconutAt", ConvertSettings:AddSlider({
     Title = "Use Coconut At Percentage",
     Min = 0,
     Max = 100,
@@ -3071,23 +3291,29 @@ ConvertSettings:AddSlider({
     Callback = function(val)
         State.CoconutAt = val
     end,
-})
+}))
 flagToggle(ConvertSettings, "Instant Convert", "InstantConvert", false)
-ConvertSettings:AddDropdown({
+registerBound("InstantConvertType", ConvertSettings:AddDropdown({
     Title = "Instant Convert Type",
     Options = { "Micro Converter", "Ticket Converters", "Whirligig" },
     Default = "Micro Converter",
     Width = 250,
     Icons = false,
-})
+    Callback = function(val)
+        State.InstantConvertType = val
+    end,
+}))
 flagToggle(ConvertSettings, "Auto Honey Mask For Balloon", "AutoHoneyMask", false)
-ConvertSettings:AddDropdown({
+registerBound("DefaultMask", ConvertSettings:AddDropdown({
     Title = "Default Mask",
     Options = { "Demon Mask", "Diamond Mask", "Gummy Mask", "Bubble Mask", "Fire Mask" },
     Default = "Diamond Mask",
     Width = 250,
     Icons = false,
-})
+    Callback = function(val)
+        State.DefaultMask = val
+    end,
+}))
 flagToggle(ConvertSettings, "Collect Festive Blessing", "CollectFestiveBlessing", false)
 flagToggle(ConvertSettings, "Convert Only When In Field", "ConvertOnlyInField", false)
 flagToggle(ConvertSettings, "Convert Balloon When Bag Full", "ConvertBalloonBagFull", false)
@@ -3097,46 +3323,75 @@ flagToggle(ConvertSettings, "Reset When Converting", "ResetWhenConverting", fals
 
 local GuidingStar = FarmingTab:AddSection("Guiding Star Settings", "left", true)
 flagToggle(GuidingStar, "Auto Guiding Star", "AutoGuidingStar", false)
-GuidingStar:AddDropdown({
+registerBound("GuidingAllowedFields", GuidingStar:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
     Multi = true,
     SelectAll = true,
-})
+    Callback = function(list)
+        State.GuidingAllowedFields = list
+    end,
+}))
 
 local Natro = FarmingTab:AddSection("Natro Patterns", "left", false)
 flagToggle(Natro, "Use Pattern", "UsePattern", false)
-Natro:AddDropdown({
+registerBound("NatroPattern", Natro:AddDropdown({
     Title = "Pattern",
     Options = { "CornerXSnake", "Tideshift", "Diamond", "Square", "E_lol" },
     Default = "CornerXSnake",
     Width = 200,
     Icons = false,
-})
-Natro:AddDropdown({
+    Callback = function(val)
+        State.NatroPattern = val
+    end,
+}))
+registerBound("NatroPatternStart", Natro:AddDropdown({
     Title = "Pattern Start",
     Options = { "Top Left", "Top Right", "Center", "Bottom Left", "Bottom Right" },
     Default = "Center",
     Width = 200,
     Icons = false,
-})
-Natro:AddDropdown({
+    Callback = function(val)
+        State.NatroPatternStart = val
+    end,
+}))
+registerBound("NatroSprinklerPos", Natro:AddDropdown({
     Title = "Sprinkler Position",
     Options = { "Top", "Center", "Bottom" },
     Default = "Center",
     Width = 200,
     Icons = false,
-})
-Natro:AddDropdown({
+    Callback = function(val)
+        State.NatroSprinklerPos = val
+    end,
+}))
+registerBound("NatroAllowedFields", Natro:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
     Multi = true,
     SelectAll = true,
-})
-Natro:AddTextBox({ Title = "", Width = 200 })
-Natro:AddTextBox({ Title = "", Width = 200 })
+    Callback = function(list)
+        State.NatroAllowedFields = list
+    end,
+}))
+registerBound("PatternLength", Natro:AddTextBox({
+    Title = "Pattern Length",
+    Width = 200,
+    Default = "6",
+    Callback = function(val)
+        State.PatternLength = tonumber(val) or 6
+    end,
+}))
+registerBound("PatternWidth", Natro:AddTextBox({
+    Title = "Pattern Width",
+    Width = 200,
+    Default = "4",
+    Callback = function(val)
+        State.PatternWidth = tonumber(val) or 4
+    end,
+}))
 Natro:AddButton({
     Title = "Export Pattern",
     Callback = function()
@@ -3177,21 +3432,27 @@ registerBound("ShiftLockDirection", FaceSettings:AddDropdown({
 
 local SproutSettings = FarmingTab:AddSection("Sprout Settings", "right", true)
 flagToggle(SproutSettings, "Farm Sprouts", "FarmSprouts", false)
-SproutSettings:AddDropdown({
+registerBound("SproutAllowedFields", SproutSettings:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
     Multi = true,
     SelectAll = true,
-})
-SproutSettings:AddDropdown({
+    Callback = function(list)
+        State.SproutAllowedFields = list
+    end,
+}))
+registerBound("SproutRarity", SproutSettings:AddDropdown({
     Title = "Sprout Rarity",
     Options = { "Basic", "Rare", "Moon", "Gummy", "Epic+" },
     Width = 200,
     Multi = true,
     SelectAll = true,
     Icons = false,
-})
+    Callback = function(list)
+        State.SproutRarity = list
+    end,
+}))
 flagToggle(SproutSettings, "Auto Plant Sprouts", "AutoPlantSprouts", false)
 flagToggle(SproutSettings, "Collect Tokens", "CollectTokens", true)
 flagToggle(SproutSettings, "Plant During Day Only", "PlantDayOnly", false)
@@ -3247,19 +3508,25 @@ registerBound("PuffMinRarity", Puffshrooms:AddDropdown({
         State.PuffMinRarity = val
     end,
 }))
-Puffshrooms:AddDropdown({
+registerBound("PuffAllowedFields", Puffshrooms:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
     Multi = true,
     SelectAll = true,
-})
-Puffshrooms:AddDropdown({
+    Callback = function(list)
+        State.PuffAllowedFields = list
+    end,
+}))
+registerBound("PuffPriorityFields", Puffshrooms:AddDropdown({
     Title = "Priority Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
     ShowValue = false,
-})
+    Callback = function(val)
+        State.PuffPriorityFields = val
+    end,
+}))
 
 local FollowPlayer = FarmingTab:AddSection("Follow Player", "right", true)
 FollowPlayer:AddLabel("This will not work if hide other players is enabled")
@@ -3299,31 +3566,40 @@ pcall(function()
         end)
     end)
 end)
-FollowPlayer:AddDropdown({
+registerBound("FollowAllowedFields", FollowPlayer:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
     Multi = true,
     SelectAll = true,
-})
+    Callback = function(list)
+        State.FollowAllowedFields = list
+    end,
+}))
 
 local Badges = FarmingTab:AddSection("Badges", "right", true)
 flagToggle(Badges, "Farm Badges", "FarmBadges", false)
 flagToggle(Badges, "Auto Claim Badges", "AutoClaimBadges", false)
-Badges:AddDropdown({
+registerBound("AllowedBadges", Badges:AddDropdown({
     Title = "Allowed Badges",
     Options = ATLAS_FIELDS,
     Width = 200,
     Multi = true,
     SelectAll = true,
-})
-Badges:AddDropdown({
+    Callback = function(list)
+        State.AllowedBadges = list
+    end,
+}))
+registerBound("BadgePriority", Badges:AddDropdown({
     Title = "Priority",
     Options = { "Highest Level", "Lowest Level", "Lowest Pollen Needed" },
     Default = "Lowest Pollen Needed",
     Width = 200,
     Icons = false,
-})
+    Callback = function(val)
+        State.BadgePriority = val
+    end,
+}))
 
 -- 3. Combat
 local CombatTab = Window:AddTab("Combat", "⚔")
@@ -3367,6 +3643,9 @@ registerBound("MovementMode", Movement:AddDropdown({
     Default = State.MovementMode,
     Callback = function(val)
         State.MovementMode = val
+        if TweenSlider then
+            TweenSlider:SetVisible(val == "Tween")
+        end
         NeverEngine:CancelMovement()
     end,
 }))
@@ -3381,6 +3660,9 @@ registerBound("WalkSpeedEnabled", addToggle(Movement, "Enable Walk Speed", State
 end, false))
 registerBound("DynamicWalkSpeed", addToggle(Movement, "Dynamic Walk Speed", false, function(val)
     State.DynamicWalkSpeed = val
+    if MultiplierSlider then
+        MultiplierSlider:SetVisible(val)
+    end
 end, false))
 registerBound("WalkSpeed", Movement:AddSlider({
     Title = "Walk Speed",
@@ -3466,6 +3748,20 @@ local function snapshotState()
         local kind = type(value)
         if kind == "number" or kind == "string" or kind == "boolean" then
             snap[key] = value
+        elseif kind == "table" then
+            local arr = {}
+            local valid = true
+            for k, v in pairs(value) do
+                if type(k) == "number" and type(v) == "string" then
+                    table.insert(arr, v)
+                else
+                    valid = false
+                    break
+                end
+            end
+            if valid then
+                snap[key] = arr
+            end
         end
     end
     return snap
@@ -3566,9 +3862,15 @@ local function applyConfig(name)
     end
     for key, value in pairs(data) do
         local kind = type(value)
-        if kind == "number" or kind == "string" or kind == "boolean" then
+        if kind == "number" or kind == "string" or kind == "boolean" or kind == "table" then
             State[key] = value
         end
+    end
+    if MultiplierSlider then
+        MultiplierSlider:SetVisible(State.DynamicWalkSpeed == true)
+    end
+    if TweenSlider then
+        TweenSlider:SetVisible(State.MovementMode == "Tween")
     end
     for _, entry in ipairs(BoundControls) do
         local val = State[entry.key]
@@ -3766,13 +4068,18 @@ end)
 local DebugTab = Window:AddTab("Debug", "⚑")
 
 local DebugSec = DebugTab:AddSection("Debug", "left", true)
-flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, true)
+flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, "Hides your username from Never UI and player lists.")
 flagToggle(DebugSec, "Farm Multiple Fields", "FarmMultipleFields", false)
 registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
     setMobileToggle(val)
 end, false), setMobileToggle)
-flagToggle(DebugSec, "Show Atlas Console", "ShowConsole", false)
-flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, true)
+registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, function(val)
+    State.ShowConsole = val
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("DevConsoleVisible", val)
+    end)
+end, false))
+flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, "Automatically rejoins the server if disconnected.")
 
 local Detected = DebugTab:AddSection("Detected Features", "left", true)
 Detected:AddLabel("Use this at your own risk")
@@ -3780,7 +4087,7 @@ flagToggle(Detected, "Run without autofarm", "RunWithoutAutofarm", false)
 flagToggle(Detected, "Fast Shower Tween", "FastShowerTween", false)
 flagToggle(Detected, "Fast Coconut Tween", "FastCoconutTween", false)
 flagToggle(Detected, "Fast Tween To Rares", "FastTweenToRares", false)
-Detected:AddDropdown({
+registerBound("RaresList", Detected:AddDropdown({
     Title = "Rares List",
     Options = {
         "Blue Extract", "Caustic Wax", "Cloud Vial", "Diamond Egg", "Enzymes",
@@ -3793,7 +4100,10 @@ Detected:AddDropdown({
     Width = 200,
     Multi = true,
     Icons = false,
-})
+    Callback = function(list)
+        State.RaresList = list
+    end,
+}))
 
 local AntiLag = DebugTab:AddSection("Anti Lag", "right", true)
 flagToggle(AntiLag, "Hide Tokens", "HideTokens", false)
