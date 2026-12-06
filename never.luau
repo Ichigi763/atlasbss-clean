@@ -1532,7 +1532,7 @@ local function getFieldData(fieldName: string): (CFrame, Vector3)
 end
 
 -- Movement Helper (Tween | Walk)
-function Engine:MoveTo(targetCFrame: CFrame): boolean
+function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?): boolean
     local char = getCharacter()
     local hum = getHumanoid(char)
     local hrp = getRootPart(char)
@@ -1544,42 +1544,52 @@ function Engine:MoveTo(targetCFrame: CFrame): boolean
     local myGen = self._moveGeneration
     self._isMoving = true
 
-    local mode = State.MovementMode or "Tween"
+    local mode = forceMode or State.MovementMode or "Tween"
     local completed = false
 
     if mode == "Walk" then
+        setCharacterNoclip(false)
         local reached = false
         local waitDone = false
 
         local conn = hum.MoveToFinished:Connect(function(didReach: boolean)
-            reached = didReach
-            waitDone = true
+            if didReach then
+                reached = true
+                waitDone = true
+            end
         end)
 
         hum:MoveTo(targetCFrame.Position)
 
         local startTime = os.clock()
+        local lastMoveIssue = startTime
         local lastPos = hrp.Position
         local lastProgressTime = startTime
-        local maxDuration = math.max(2, (hrp.Position - targetCFrame.Position).Magnitude / math.max(hum.WalkSpeed, 16) + 2)
+        local maxDuration = math.max(2.5, (hrp.Position - targetCFrame.Position).Magnitude / math.max(hum.WalkSpeed, 16) + 2)
 
         while self._running and not self._isRespawning and self._moveGeneration == myGen and not waitDone do
             if not getHumanoid(char) or not getRootPart(char) then
                 break
             end
-            if os.clock() - startTime > maxDuration then
+            local now = os.clock()
+            if now - startTime > maxDuration then
                 break
+            end
+            if now - lastMoveIssue >= 0.25 then
+                lastMoveIssue = now
+                hum:MoveTo(targetCFrame.Position)
             end
             if State.UseJumpShortcuts then
                 if (hrp.Position - lastPos).Magnitude > 1.5 then
                     lastPos = hrp.Position
-                    lastProgressTime = os.clock()
-                elseif os.clock() - lastProgressTime > 0.6 then
+                    lastProgressTime = now
+                elseif now - lastProgressTime > 0.6 then
                     hum.Jump = true
-                    lastProgressTime = os.clock()
+                    lastProgressTime = now
                 end
             end
-            if (hrp.Position - targetCFrame.Position).Magnitude <= 3 then
+            local flatDist = Vector3.new(hrp.Position.X - targetCFrame.Position.X, 0, hrp.Position.Z - targetCFrame.Position.Z).Magnitude
+            if flatDist <= 3.5 and math.abs(hrp.Position.Y - targetCFrame.Position.Y) <= 10 then
                 reached = true
                 break
             end
@@ -2542,10 +2552,13 @@ local function triggerAutoDig()
 end
 
 -- Non-blocking Move Dispatch
-local function dispatchMove(targetCFrame: CFrame)
+local function dispatchMove(targetCFrame: CFrame, forceMode: string?)
+    if Engine._isMoving then
+        return
+    end
     task.spawn(function()
         if Engine._running and not Engine._isRespawning and not Engine._isMoving then
-            Engine:MoveTo(targetCFrame)
+            Engine:MoveTo(targetCFrame, forceMode)
         end
     end)
 end
@@ -2797,7 +2810,7 @@ local function stepAutoFarm()
                 fieldCFrame.Position.Z + (math.random() * 2 - 1) * halfZ
             )
             if not isPositionNearHazard(escapePos, particleScan.hazards) then
-                dispatchMove(CFrame.new(escapePos))
+                dispatchMove(CFrame.new(escapePos), "Walk")
                 return
             end
         end
@@ -2842,28 +2855,31 @@ local function stepAutoFarm()
     end
 
     if bestToken and bestToken.Parent and tokenScore >= bestParticleScore then
-        dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z))
+        dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk")
         return
     elseif bestParticlePos then
         if (hrp.Position - bestParticlePos).Magnitude > 3.5 then
             if (bestParticleKind == "StarShower" or bestParticleKind == "Meteor") and State.FastShowerTween then
                 Engine._fastTweenBoost = true
+                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
             elseif bestParticleKind == "Coconut" and State.FastCoconutTween then
                 Engine._fastTweenBoost = true
+                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
+            else
+                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Walk")
             end
-            dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
         end
         return
     end
 
-    -- 7. Pattern or Wander within field bounds when idle
+    -- 7. Pattern or Wander within field bounds when idle (always Walk on field)
     local now = os.clock()
     if now - Engine._lastWanderTime >= WANDER_INTERVAL then
         Engine._lastWanderTime = now
         if State.UsePattern then
             local patPos = getNextPatternPoint(fieldCFrame, fieldSize)
             if not isPositionNearHazard(patPos, particleScan.hazards) then
-                dispatchMove(CFrame.new(patPos))
+                dispatchMove(CFrame.new(patPos), "Walk")
                 return
             end
         end
@@ -2876,7 +2892,7 @@ local function stepAutoFarm()
             local wanderPos = Vector3.new(fieldCFrame.Position.X + offsetX, fieldCFrame.Position.Y, fieldCFrame.Position.Z + offsetZ)
 
             if not isPositionNearHazard(wanderPos, particleScan.hazards) then
-                dispatchMove(CFrame.new(wanderPos))
+                dispatchMove(CFrame.new(wanderPos), "Walk")
                 break
             end
         end
