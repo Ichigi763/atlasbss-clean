@@ -3225,6 +3225,13 @@ end)()
 -- UI Wiring (Never V0.3 — 1-to-1 Atlas v1.0 layout)
 -- ============================================================================
 
+if type(getgenv) == "function" then
+    local env = getgenv()
+    if type(env._NeverDestroy) == "function" then
+        pcall(env._NeverDestroy)
+    end
+end
+
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
@@ -4558,6 +4565,17 @@ if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
         applyConfig(configMeta.autoload)
     elseif LocalPlayer and configMeta.autoload == LocalPlayer.Name and configs[selectedConfig] then
         applyConfig(selectedConfig)
+    end
+end
+
+if type(getgenv) == "function" then
+    getgenv()._NeverDestroy = function()
+        statsRunning = false
+        pcall(function() NeverEngine:Stop() end)
+        pcall(function() Window:Destroy() end)
+        if mobileToggleGui then pcall(function() mobileToggleGui:Destroy() end) end
+        if consoleGui then pcall(function() consoleGui:Destroy() end) end
+        if blackOverlayGui then pcall(function() blackOverlayGui:Destroy() end) end
     end
 end
 
