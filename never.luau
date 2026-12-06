@@ -2272,7 +2272,8 @@ local function stepAutoPlantSprout()
     end
 
     local hrp = getRootPart()
-    if not hrp then
+    local hum = getHumanoid()
+    if not hrp or not hum or hum.FloorMaterial == Enum.Material.Air then
         return
     end
     local targetField = State.SelectedField or "Dandelion Field"
@@ -2731,22 +2732,19 @@ local function triggerAutoDig()
     local toolCollect = if events then events:FindFirstChild("ToolCollect") else nil
 
     if toolCollect and toolCollect:IsA("RemoteEvent") then
-        local ok = pcall(function()
+        pcall(function()
             toolCollect:FireServer()
         end)
-        if ok then
-            return
-        end
     end
 
-    -- LocalCollect fallback
     local char = getCharacter()
     local localCollect = if events then events:FindFirstChild("LocalCollect") else nil
     if localCollect and localCollect:IsA("BindableEvent") then
         pcall(function()
             localCollect:Fire()
         end)
-    elseif char then
+    end
+    if char then
         local tool = char:FindFirstChildOfClass("Tool")
         if tool then
             local toolLocalCollect = tool:FindFirstChild("LocalCollect")
@@ -2758,11 +2756,10 @@ local function triggerAutoDig()
                 pcall(function()
                     toolLocalCollect:Fire()
                 end)
-            else
-                pcall(function()
-                    tool:Activate()
-                end)
             end
+            pcall(function()
+                tool:Activate()
+            end)
         end
     end
 end
@@ -2953,7 +2950,8 @@ local function stepAutoFarm()
     end
 
     local hrp = getRootPart()
-    if not hrp then
+    local hum = getHumanoid()
+    if not hrp or not hum or hum.FloorMaterial == Enum.Material.Air then
         return
     end
 
@@ -3221,7 +3219,8 @@ local function stepAutoSprinkler()
         return
     end
     local hrp = getRootPart()
-    if not hrp then
+    local hum = getHumanoid()
+    if not hrp or not hum or hum.FloorMaterial == Enum.Material.Air then
         return
     end
     local currentField = getNearestFieldName(hrp.Position)
@@ -5050,7 +5049,7 @@ task.spawn(function()
         end
 
         if selectedConfig and selectedConfig ~= "" then
-            if (os.clock() - lastAutoSaveAt) >= 10 then
+            if (os.clock() - lastAutoSaveAt) >= 2 then
                 lastAutoSaveAt = os.clock()
                 configs[selectedConfig] = snapshotState()
                 saveConfigStore()
@@ -5063,10 +5062,13 @@ end)
 
 if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
     if configs[configMeta.autoload] then
+        selectedConfig = configMeta.autoload
         applyConfig(configMeta.autoload)
     elseif LocalPlayer and configMeta.autoload == LocalPlayer.Name and configs[selectedConfig] then
         applyConfig(selectedConfig)
     end
+elseif configs[selectedConfig] then
+    applyConfig(selectedConfig)
 end
 
 if type(getgenv) == "function" then
