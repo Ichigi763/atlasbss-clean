@@ -1165,6 +1165,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -1208,7 +1209,34 @@ local State = {
 
     -- World Objectives
     FarmSprouts = false,
+    AutoPlantSprouts = false,
+    PlantDayOnly = false,
+    PlantNightOnly = false,
+    PlantAmount = 0,
     CollectHiddenStickers = false,
+    FarmPuffshrooms = false,
+    PuffHighLevelPriority = false,
+    PuffMinLevel = 1,
+    PuffMaxLevel = 15,
+    PuffMinTime = 30,
+    PuffMinRarity = "Common",
+    AutoGuidingStar = false,
+    FollowPlayerName = "None",
+    FaceCenter = false,
+    FaceBubbles = false,
+    FaceFires = false,
+    FaceBlooms = false,
+    FaceMethod = "BodyGyro",
+
+    -- Anti-Lag
+    HideTokens = false,
+    HideParticles = false,
+    HideBees = false,
+    HideFlowers = false,
+    DestroyBalloons = false,
+    DestroyTextures = false,
+    DestroyDecorations = false,
+    AntiLag = false,
 
     -- Player Utilities
     WalkSpeedEnabled = false,
@@ -1859,6 +1887,253 @@ local function getActiveSproutPosition(): Vector3?
     return nil
 end
 
+local PUFF_RARITY_RANK = { Common = 1, Rare = 2, Epic = 3, Legendary = 4, Mythic = 5 }
+
+local function getActivePuffshroomPosition(): Vector3?
+    if not State.FarmPuffshrooms then
+        return nil
+    end
+    local happenings = Workspace:FindFirstChild("Happenings")
+    local folder = (happenings and happenings:FindFirstChild("Puffshrooms")) or Workspace:FindFirstChild("Puffshrooms")
+    if not folder then
+        return nil
+    end
+
+    local minLevel = tonumber(State.PuffMinLevel) or 1
+    local maxLevel = tonumber(State.PuffMaxLevel) or 30
+    local minRank = PUFF_RARITY_RANK[tostring(State.PuffMinRarity or "Common")] or 1
+
+    local bestPos: Vector3? = nil
+    local bestScore = -math.huge
+
+    for _, puff in ipairs(folder:GetChildren()) do
+        local pos = getInstancePosition(puff)
+        if pos then
+            local nameLower = string.lower(puff.Name)
+            local level = tonumber(string.match(puff.Name, "%d+")) or 1
+            local okAttr, lvlAttr = pcall(function()
+                return puff:GetAttribute("Level")
+            end)
+            if okAttr and type(lvlAttr) == "number" then
+                level = lvlAttr
+            end
+
+            local rank = 1
+            if string.find(nameLower, "mythic", 1, true) then
+                rank = 5
+            elseif string.find(nameLower, "legendary", 1, true) then
+                rank = 4
+            elseif string.find(nameLower, "epic", 1, true) then
+                rank = 3
+            elseif string.find(nameLower, "rare", 1, true) then
+                rank = 2
+            end
+
+            if level >= minLevel and level <= maxLevel and rank >= minRank then
+                local score = rank * 100 + (State.PuffHighLevelPriority and level * 10 or -level)
+                if score > bestScore then
+                    bestScore = score
+                    bestPos = pos
+                end
+            end
+        end
+    end
+    return bestPos
+end
+
+local function getGuidingStarField(): string?
+    local particles = Workspace:FindFirstChild("Particles")
+    local fieldDecos = Workspace:FindFirstChild("FieldDecos")
+    local containers = {}
+    if particles then table.insert(containers, particles) end
+    if fieldDecos then table.insert(containers, fieldDecos) end
+
+    for _, container in ipairs(containers) do
+        for _, child in ipairs(container:GetChildren()) do
+            local lower = string.lower(child.Name)
+            if string.find(lower, "guiding", 1, true) then
+                local pos = getInstancePosition(child)
+                if pos then
+                    local nearestField: string? = nil
+                    local nearestDist = math.huge
+                    for fieldName, cf in pairs(FIELD_FALLBACKS) do
+                        local d = (cf.Position - pos).Magnitude
+                        if d < nearestDist then
+                            nearestDist = d
+                            nearestField = fieldName
+                        end
+                    end
+                    if nearestField and nearestDist < 120 then
+                        return nearestField
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function getFollowPlayerPosition(): Vector3?
+    local targetName = State.FollowPlayerName
+    if not targetName or targetName == "None" then
+        return nil
+    end
+    local targetPlr = Players:FindFirstChild(targetName)
+    if not targetPlr or targetPlr == LocalPlayer then
+        return nil
+    end
+    local char = targetPlr.Character
+    local targetHrp = char and char:FindFirstChild("HumanoidRootPart")
+    if targetHrp and targetHrp:IsA("BasePart") then
+        return targetHrp.Position
+    end
+    return nil
+end
+
+local lastPlantAttempt = 0
+local function stepAutoPlantSprout()
+    if not State.AutoPlantSprouts or not State.AutoFarm then
+        return
+    end
+    local amount = tonumber(State.PlantAmount) or 0
+    if amount <= 0 then
+        return
+    end
+    local now = os.clock()
+    if now - lastPlantAttempt < 5 then
+        return
+    end
+
+    local okTime, clockTime = pcall(function()
+        return Lighting.ClockTime
+    end)
+    local isDay = not okTime or (clockTime >= 6 and clockTime < 18)
+    if State.PlantDayOnly and not isDay then
+        return
+    end
+    if State.PlantNightOnly and isDay then
+        return
+    end
+
+    local sprouts = Workspace:FindFirstChild("Sprouts")
+    if sprouts and #sprouts:GetChildren() > 0 then
+        return
+    end
+
+    lastPlantAttempt = now
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local cmd = events and events:FindFirstChild("PlayerActivesCommand")
+    if cmd and cmd:IsA("RemoteEvent") then
+        pcall(function()
+            cmd:FireServer({ Name = "Magic Bean" })
+            State.PlantAmount = math.max(0, amount - 1)
+        end)
+    end
+end
+
+local lastAntiLagSweep = 0
+local function stepAntiLag()
+    if not (State.AntiLag or State.HideTokens or State.HideParticles or State.HideBees or State.HideFlowers or State.DestroyBalloons or State.DestroyTextures or State.DestroyDecorations) then
+        return
+    end
+    local now = os.clock()
+    if now - lastAntiLagSweep < 1.0 then
+        return
+    end
+    lastAntiLagSweep = now
+
+    if State.HideTokens then
+        local collectibles = Workspace:FindFirstChild("Collectibles")
+        if collectibles then
+            for _, item in ipairs(collectibles:GetDescendants()) do
+                if item:IsA("BasePart") or item:IsA("Decal") then
+                    pcall(function() item.Transparency = 1 end)
+                end
+            end
+        end
+    end
+    if State.HideParticles or State.AntiLag then
+        local particles = Workspace:FindFirstChild("Particles")
+        if particles then
+            for _, item in ipairs(particles:GetDescendants()) do
+                if item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Beam") then
+                    pcall(function() item.Enabled = false end)
+                end
+            end
+        end
+    end
+    if State.HideBees then
+        local bees = Workspace:FindFirstChild("Bees")
+        if bees then
+            for _, item in ipairs(bees:GetDescendants()) do
+                if item:IsA("BasePart") or item:IsA("Decal") then
+                    pcall(function() item.Transparency = 1 end)
+                end
+            end
+        end
+    end
+    if State.HideFlowers then
+        local flowers = Workspace:FindFirstChild("Flowers")
+        if flowers then
+            for _, item in ipairs(flowers:GetDescendants()) do
+                if item:IsA("BasePart") then
+                    pcall(function() item.Transparency = 1 end)
+                end
+            end
+        end
+    end
+    if State.DestroyBalloons then
+        local balloons = Workspace:FindFirstChild("Balloons")
+        if balloons then
+            for _, b in ipairs(balloons:GetChildren()) do
+                pcall(function() b:Destroy() end)
+            end
+        end
+    end
+    if State.DestroyTextures or State.AntiLag then
+        local map = Workspace:FindFirstChild("Map")
+        if map then
+            for _, item in ipairs(map:GetDescendants()) do
+                if item:IsA("Texture") or item:IsA("Decal") then
+                    pcall(function() item:Destroy() end)
+                end
+            end
+        end
+    end
+    if State.DestroyDecorations then
+        local decos = Workspace:FindFirstChild("FieldDecos")
+        if decos then
+            for _, item in ipairs(decos:GetChildren()) do
+                pcall(function() item:Destroy() end)
+            end
+        end
+    end
+end
+
+local function updateFacing(hrp: BasePart, fieldCenter: Vector3, particleScan: any)
+    local targetPos: Vector3? = nil
+    if State.FaceCenter then
+        targetPos = fieldCenter
+    elseif State.FaceBubbles or State.FaceFires or State.FaceBlooms then
+        local bestDist = math.huge
+        for _, pTarget in ipairs(particleScan.targets) do
+            local d = (pTarget.pos - hrp.Position).Magnitude
+            if d < bestDist then
+                bestDist = d
+                targetPos = pTarget.pos
+            end
+        end
+    end
+    if targetPos then
+        local flat = Vector3.new(targetPos.X, hrp.Position.Y, targetPos.Z)
+        if (flat - hrp.Position).Magnitude > 1 then
+            pcall(function()
+                hrp.CFrame = CFrame.lookAt(hrp.Position, flat)
+            end)
+        end
+    end
+end
+
 local function getNearestHiddenSticker(playerPos: Vector3, hazards: { { pos: Vector3, radius: number } }): Vector3?
     if not State.CollectHiddenStickers then
         return nil
@@ -2276,10 +2551,32 @@ local function stepAutoFarm()
     if sproutPos then
         fieldCFrame = CFrame.new(sproutPos.X, sproutPos.Y + 3.5, sproutPos.Z)
         fieldSize = Vector3.new(60, 10, 60)
+    else
+        local puffPos = getActivePuffshroomPosition()
+        if puffPos then
+            fieldCFrame = CFrame.new(puffPos.X, puffPos.Y + 3.5, puffPos.Z)
+            fieldSize = Vector3.new(55, 10, 55)
+        elseif State.AutoGuidingStar then
+            local guidingField = getGuidingStarField()
+            if guidingField then
+                fieldCFrame, fieldSize = getFieldData(guidingField)
+            end
+        end
+    end
+
+    if State.FollowPlayerName and State.FollowPlayerName ~= "None" and not State.HideOtherPlayers then
+        local followPos = getFollowPlayerPosition()
+        if followPos then
+            if (hrp.Position - followPos).Magnitude > 8 then
+                dispatchMove(CFrame.new(followPos))
+            end
+            return
+        end
     end
 
     -- Always update particles & hazard linger tracking
     local particleScan = updateAndClassifyParticles(fieldCFrame.Position, fieldSize)
+    updateFacing(hrp, fieldCFrame.Position, particleScan)
 
     -- 2. Monster Combat Priority
     local monsterTarget = getTargetMonsterOffset()
@@ -2432,6 +2729,8 @@ function Engine:Start()
         updateSafeZones(State.SafeZones ~= false)
         updateWalkSpeed()
         updateFly()
+        stepAntiLag()
+        stepAutoPlantSprout()
         triggerAutoDig()
         stepAutoFarm()
     end))
@@ -2479,6 +2778,14 @@ local Window = NeverUI:CreateWindow({
 })
 
 local FeatureToggles = {}
+local BoundControls = {}
+local function registerBound(key, ctrl, onApply, toUI)
+    if key and ctrl then
+        table.insert(BoundControls, { key = key, ctrl = ctrl, onApply = onApply, toUI = toUI })
+    end
+    return ctrl
+end
+
 local function addToggle(section, title, default, callback, isFeature, info)
     local toggle = section:AddToggle({
         Title = title,
@@ -2567,16 +2874,17 @@ local function flagToggle(section, title, key, default, info)
     if initial == nil then
         initial = default == true
     end
-    return addToggle(section, title, initial, function(val)
+    local toggle = addToggle(section, title, initial, function(val)
         State[key] = val
         if key == "AutoFarm" and not val then
             NeverEngine:CancelMovement()
         end
     end, true, info)
+    return registerBound(key, toggle)
 end
 
 local FarmSec = FarmingTab:AddSection("Farming", "left", true)
-FarmSec:AddDropdown({
+registerBound("SelectedField", FarmSec:AddDropdown({
     Title = "Field",
     Options = ATLAS_FIELDS,
     Default = State.SelectedField,
@@ -2584,24 +2892,24 @@ FarmSec:AddDropdown({
         State.SelectedField = val
         NeverEngine:CancelMovement()
     end,
-})
-FarmSec:AddDropdown({
+}))
+registerBound("Field2", FarmSec:AddDropdown({
     Title = "Field 2",
     Options = FIELD_OPTIONS,
     Default = "None",
     Callback = function(val)
         State.Field2 = val
     end,
-})
-FarmSec:AddDropdown({
+}))
+registerBound("Field3", FarmSec:AddDropdown({
     Title = "Field 3",
     Options = FIELD_OPTIONS,
     Default = "None",
     Callback = function(val)
         State.Field3 = val
     end,
-})
-FarmSec:AddSlider({
+}))
+registerBound("FieldInterval", FarmSec:AddSlider({
     Title = "Field Interval (minutes)",
     Min = 0,
     Max = 60,
@@ -2609,7 +2917,7 @@ FarmSec:AddSlider({
     Callback = function(val)
         State.FieldInterval = val
     end,
-})
+}))
 flagToggle(FarmSec, "Autofarm", "AutoFarm", false)
 flagToggle(FarmSec, "Auto Sprinkler", "AutoSprinkler", false)
 flagToggle(FarmSec, "Auto Dig", "AutoDig", false)
@@ -2846,20 +3154,26 @@ flagToggle(FaceSettings, "Face Center", "FaceCenter", false)
 flagToggle(FaceSettings, "Face Fires", "FaceFires", false)
 flagToggle(FaceSettings, "Refresh Flames", "RefreshFlames", false)
 flagToggle(FaceSettings, "Farm With Shift Lock", "FarmShiftLock", false)
-FaceSettings:AddDropdown({
+registerBound("FaceMethod", FaceSettings:AddDropdown({
     Title = "Face Method",
     Options = { "Shift Lock", "BodyGyro" },
     Default = "BodyGyro",
     Width = 200,
     Icons = false,
-})
-FaceSettings:AddDropdown({
+    Callback = function(val)
+        State.FaceMethod = val
+    end,
+}))
+registerBound("ShiftLockDirection", FaceSettings:AddDropdown({
     Title = "Shift Lock Direction",
     Options = { "North", "East", "South", "West" },
     Default = "South",
     Width = 200,
     Icons = false,
-})
+    Callback = function(val)
+        State.ShiftLockDirection = val
+    end,
+}))
 
 local SproutSettings = FarmingTab:AddSection("Sprout Settings", "right", true)
 flagToggle(SproutSettings, "Farm Sprouts", "FarmSprouts", false)
@@ -2882,14 +3196,21 @@ flagToggle(SproutSettings, "Auto Plant Sprouts", "AutoPlantSprouts", false)
 flagToggle(SproutSettings, "Collect Tokens", "CollectTokens", true)
 flagToggle(SproutSettings, "Plant During Day Only", "PlantDayOnly", false)
 flagToggle(SproutSettings, "Plant During Night Only", "PlantNightOnly", false)
-SproutSettings:AddTextBox({ Title = "Amount To Plant", Full = true })
+registerBound("PlantAmount", SproutSettings:AddTextBox({
+    Title = "Amount To Plant",
+    Full = true,
+    Default = "",
+    Callback = function(val)
+        State.PlantAmount = tonumber(val) or 0
+    end,
+}))
 local AmountLeftLabel = SproutSettings:AddLabel("Amount Left: ?")
 
 local Puffshrooms = FarmingTab:AddSection("Puffshrooms", "right", true)
 flagToggle(Puffshrooms, "Farm Puffshrooms", "FarmPuffshrooms", false)
 flagToggle(Puffshrooms, "High Level Priority", "PuffHighLevelPriority", false)
 flagToggle(Puffshrooms, "Maintain 100x Blessing", "PuffMaintainBlessing", false)
-Puffshrooms:AddSlider({
+registerBound("PuffMinLevel", Puffshrooms:AddSlider({
     Title = "Minimum Level",
     Min = 1,
     Max = 30,
@@ -2897,8 +3218,8 @@ Puffshrooms:AddSlider({
     Callback = function(val)
         State.PuffMinLevel = val
     end,
-})
-Puffshrooms:AddSlider({
+}))
+registerBound("PuffMaxLevel", Puffshrooms:AddSlider({
     Title = "Maximum Level",
     Min = 1,
     Max = 30,
@@ -2906,8 +3227,8 @@ Puffshrooms:AddSlider({
     Callback = function(val)
         State.PuffMaxLevel = val
     end,
-})
-Puffshrooms:AddSlider({
+}))
+registerBound("PuffMinTime", Puffshrooms:AddSlider({
     Title = "Minimum Time (seconds)",
     Min = 1,
     Max = 60,
@@ -2915,14 +3236,17 @@ Puffshrooms:AddSlider({
     Callback = function(val)
         State.PuffMinTime = val
     end,
-})
-Puffshrooms:AddDropdown({
+}))
+registerBound("PuffMinRarity", Puffshrooms:AddDropdown({
     Title = "Minimum Rarity",
     Options = { "Common", "Rare", "Epic" },
     Default = "Common",
     Width = 200,
     Icons = false,
-})
+    Callback = function(val)
+        State.PuffMinRarity = val
+    end,
+}))
 Puffshrooms:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
@@ -2939,13 +3263,42 @@ Puffshrooms:AddDropdown({
 
 local FollowPlayer = FarmingTab:AddSection("Follow Player", "right", true)
 FollowPlayer:AddLabel("This will not work if hide other players is enabled")
-FollowPlayer:AddDropdown({
+local function getPlayerOptions()
+    local list = {}
+    local ok, playersList = pcall(function()
+        return Players:GetPlayers()
+    end)
+    if ok and type(playersList) == "table" then
+        for _, plr in ipairs(playersList) do
+            if plr ~= LocalPlayer then
+                table.insert(list, plr.Name)
+            end
+        end
+    end
+    table.sort(list)
+    table.insert(list, 1, "None")
+    return list
+end
+local FollowDropdown = registerBound("FollowPlayerName", FollowPlayer:AddDropdown({
     Title = "Follow Player",
-    Options = { "None", "olqDEMONplo", "dsfh3w4hrhf" },
-    Default = "None",
+    Options = getPlayerOptions(),
+    Default = State.FollowPlayerName or "None",
     Width = 200,
     Icons = false,
-})
+    Callback = function(val)
+        State.FollowPlayerName = val
+    end,
+}))
+pcall(function()
+    Players.PlayerAdded:Connect(function()
+        FollowDropdown:Refresh(getPlayerOptions(), State.FollowPlayerName or "None")
+    end)
+    Players.PlayerRemoving:Connect(function()
+        task.defer(function()
+            FollowDropdown:Refresh(getPlayerOptions(), State.FollowPlayerName or "None")
+        end)
+    end)
+end)
 FollowPlayer:AddDropdown({
     Title = "Allowed Fields",
     Options = ATLAS_FIELDS,
@@ -2985,9 +3338,9 @@ local combatFlags = {
 }
 for _, entry in ipairs(combatFlags) do
     local key = entry[2]
-    addToggle(MobsSec, entry[1], State[key], function(val)
+    registerBound(key, addToggle(MobsSec, entry[1], State[key], function(val)
         State[key] = val
-    end, true)
+    end, true))
 end
 
 -- 4. Remaining Atlas tabs (layout only in V0.3)
@@ -3007,7 +3360,7 @@ end
 local ConfigTab = Window:AddTab("Config", "⚙")
 
 local Movement = ConfigTab:AddSection("Movement", "left", true)
-Movement:AddDropdown({
+registerBound("MovementMode", Movement:AddDropdown({
     Title = "Movement",
     Options = { "Tween", "Walk" },
     Width = 250,
@@ -3016,20 +3369,20 @@ Movement:AddDropdown({
         State.MovementMode = val
         NeverEngine:CancelMovement()
     end,
-})
-addToggle(Movement, "Use Red Cannon", false, function(val)
+}))
+registerBound("UseRedCannon", addToggle(Movement, "Use Red Cannon", false, function(val)
     State.UseRedCannon = val
-end, false)
-addToggle(Movement, "Use Jump Shortcuts", false, function(val)
+end, false))
+registerBound("UseJumpShortcuts", addToggle(Movement, "Use Jump Shortcuts", false, function(val)
     State.UseJumpShortcuts = val
-end, false)
-addToggle(Movement, "Enable Walk Speed", State.WalkSpeedEnabled, function(val)
+end, false))
+registerBound("WalkSpeedEnabled", addToggle(Movement, "Enable Walk Speed", State.WalkSpeedEnabled, function(val)
     State.WalkSpeedEnabled = val
-end, false)
-addToggle(Movement, "Dynamic Walk Speed", false, function(val)
+end, false))
+registerBound("DynamicWalkSpeed", addToggle(Movement, "Dynamic Walk Speed", false, function(val)
     State.DynamicWalkSpeed = val
-end, false)
-Movement:AddSlider({
+end, false))
+registerBound("WalkSpeed", Movement:AddSlider({
     Title = "Walk Speed",
     Min = 16,
     Max = 120,
@@ -3037,8 +3390,8 @@ Movement:AddSlider({
     Callback = function(val)
         State.WalkSpeed = val
     end,
-})
-local MultiplierSlider = Movement:AddSlider({
+}))
+local MultiplierSlider = registerBound("WalkSpeedMultiplier", Movement:AddSlider({
     Title = "Walk Speed Multiplier",
     Min = 1,
     Max = 3,
@@ -3047,9 +3400,9 @@ local MultiplierSlider = Movement:AddSlider({
     Callback = function(val)
         State.WalkSpeedMultiplier = val
     end,
-})
+}))
 MultiplierSlider:SetVisible(false)
-local TweenSlider = Movement:AddSlider({
+local TweenSlider = registerBound("TweenSpeed", Movement:AddSlider({
     Title = "Tween Speed",
     Min = 1,
     Max = 15,
@@ -3058,7 +3411,9 @@ local TweenSlider = Movement:AddSlider({
     Callback = function(val)
         State.TweenSpeed = val * 10
     end,
-})
+}), nil, function(v)
+    return (tonumber(v) or 60) / 10
+end)
 TweenSlider:SetVisible(false)
 Movement:AddLabel("Speeds above 70 and 8 are not recommended")
 Movement:AddLabel("If your character is sliding or stuck on ledges change it")
@@ -3215,6 +3570,18 @@ local function applyConfig(name)
             State[key] = value
         end
     end
+    for _, entry in ipairs(BoundControls) do
+        local val = State[entry.key]
+        if val ~= nil then
+            local uiVal = entry.toUI and entry.toUI(val) or val
+            pcall(function()
+                entry.ctrl:Set(uiVal, true)
+            end)
+            if entry.onApply then
+                pcall(entry.onApply, val)
+            end
+        end
+    end
     pcall(function()
         NeverEngine:CancelMovement()
     end)
@@ -3320,12 +3687,90 @@ local function setHideOtherPlayers(enabled)
     end
 end
 
+local function setHideBSSUI(val)
+    if LocalPlayer then
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        local sg = pg and pg:FindFirstChild("ScreenGui")
+        if sg and sg:IsA("ScreenGui") then
+            sg.Enabled = not val
+        end
+    end
+end
+
+local mobileToggleGui = nil
+local mobileUiVisible = true
+local function setMobileToggle(enabled)
+    State.MobileToggleButton = enabled
+    if enabled then
+        if not mobileToggleGui then
+            local sg = Instance.new("ScreenGui")
+            sg.Name = "NeverMobileToggle"
+            sg.ResetOnSpawn = false
+            sg.DisplayOrder = 9999
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.fromOffset(58, 24)
+            btn.Position = UDim2.new(0, 12, 0, 56)
+            btn.BackgroundColor3 = Color3.fromRGB(41, 74, 122)
+            btn.BorderSizePixel = 0
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 12
+            btn.TextColor3 = Color3.new(1, 1, 1)
+            btn.Text = "Never"
+            btn.Active = true
+            btn.Draggable = true
+            btn.Parent = sg
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 4)
+            corner.Parent = btn
+            btn.MouseButton1Click:Connect(function()
+                mobileUiVisible = not mobileUiVisible
+                Window:SetVisible(mobileUiVisible)
+            end)
+            local ok = pcall(function() sg.Parent = CoreGui end)
+            if not ok and LocalPlayer then
+                local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                if pg then sg.Parent = pg end
+            end
+            mobileToggleGui = sg
+        end
+        mobileToggleGui.Enabled = true
+    elseif mobileToggleGui then
+        mobileToggleGui.Enabled = false
+    end
+end
+
+pcall(function()
+    local GuiService = game:GetService("GuiService")
+    local TeleportService = game:GetService("TeleportService")
+    GuiService.ErrorMessageChanged:Connect(function(msg)
+        if State.AutoRejoin and type(msg) == "string" and msg ~= "" then
+            task.delay(2, function()
+                pcall(function()
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+                end)
+            end)
+        end
+    end)
+end)
+
+pcall(function()
+    local UserInputService = game:GetService("UserInputService")
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed and input.KeyCode == Enum.KeyCode.RightAlt then
+            State.FlyEnabled = not State.FlyEnabled
+            Window:Notify("Never", "Fly: " .. (State.FlyEnabled and "ON" or "OFF"), 2)
+        end
+    end)
+end)
+
 local DebugTab = Window:AddTab("Debug", "⚑")
 
 local DebugSec = DebugTab:AddSection("Debug", "left", true)
 flagToggle(DebugSec, "Anonymous Mode", "AnonymousMode", false, true)
 flagToggle(DebugSec, "Farm Multiple Fields", "FarmMultipleFields", false)
-flagToggle(DebugSec, "Mobile Toggle Button", "MobileToggleButton", false)
+registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
+    setMobileToggle(val)
+end, false), setMobileToggle)
 flagToggle(DebugSec, "Show Atlas Console", "ShowConsole", false)
 flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, true)
 
@@ -3361,21 +3806,18 @@ flagToggle(AntiLag, "Hide Flowers", "HideFlowers", false)
 flagToggle(AntiLag, "Destroy Balloons", "DestroyBalloons", false)
 flagToggle(AntiLag, "Destroy Textures", "DestroyTextures", false)
 flagToggle(AntiLag, "Destroy Decorations", "DestroyDecorations", false)
-addToggle(AntiLag, "Disable 3D Rendering", false, function(val)
+registerBound("Disable3DRender", addToggle(AntiLag, "Disable 3D Rendering", false, function(val)
+    State.Disable3DRender = val
     setDisable3DRender(val)
-end, false)
-addToggle(AntiLag, "Hide Other Players", false, function(val)
+end, false), setDisable3DRender)
+registerBound("HideOtherPlayers", addToggle(AntiLag, "Hide Other Players", false, function(val)
+    State.HideOtherPlayers = val
     setHideOtherPlayers(val)
-end, false)
-addToggle(AntiLag, "Hide BSS UI", false, function(val)
-    if LocalPlayer then
-        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        local sg = pg and pg:FindFirstChild("ScreenGui")
-        if sg and sg:IsA("ScreenGui") then
-            sg.Enabled = not val
-        end
-    end
-end, false)
+end, false), setHideOtherPlayers)
+registerBound("HideBSSUI", addToggle(AntiLag, "Hide BSS UI", false, function(val)
+    State.HideBSSUI = val
+    setHideBSSUI(val)
+end, false), setHideBSSUI)
 flagToggle(AntiLag, "Anti Lag", "AntiLag", false)
 
 local statsRunning = true
