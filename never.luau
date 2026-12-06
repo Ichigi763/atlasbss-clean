@@ -1787,6 +1787,36 @@ local function findPlayerHive(): (Instance?, Instance?, CFrame?)
     return nil, nil, nil
 end
 
+local function claimFreeHive()
+    if findPlayerHive() then
+        return
+    end
+    local hivePlatforms = Workspace:FindFirstChild("HivePlatforms")
+    if not hivePlatforms then
+        return
+    end
+    for _, platform in ipairs(hivePlatforms:GetChildren()) do
+        local playerRef = platform:FindFirstChild("PlayerRef")
+        if playerRef and playerRef:IsA("ObjectValue") and playerRef.Value == nil then
+            local hiveObj = platform:FindFirstChild("Hive")
+            local hive: Instance? = if hiveObj and hiveObj:IsA("ObjectValue") then hiveObj.Value else hiveObj
+            local hiveId = hive and tonumber(string.match(hive.Name, "%d+")) or tonumber(string.match(platform.Name, "%d+"))
+            local pos = getInstancePosition(platform)
+            if pos then
+                Engine:MoveTo(CFrame.new(pos + Vector3.new(0, 3, 0)))
+            end
+            local events = ReplicatedStorage:FindFirstChild("Events")
+            local claimEvent = events and events:FindFirstChild("ClaimHive")
+            if claimEvent and claimEvent:IsA("RemoteEvent") and hiveId then
+                pcall(function()
+                    claimEvent:FireServer(hiveId)
+                end)
+            end
+            return
+        end
+    end
+end
+
 local function hasActiveHiveBalloon(hivePos: Vector3): boolean
     local balloons = Workspace:FindFirstChild("Balloons")
     if not balloons then
@@ -3229,6 +3259,7 @@ function Engine:Start()
     if LocalPlayer.Character then
         task.spawn(bindCharacter, LocalPlayer.Character)
     end
+    task.spawn(claimFreeHive)
 
     Cleanup:AddConnection(LocalPlayer.CharacterAdded:Connect(function(newCharacter)
         if self._running then
@@ -4177,6 +4208,11 @@ local configs = {}
 local configMeta = {}
 
 local function loadConfigStore()
+if next(configs) == nil then
+    configs["Preset 1"] = snapshotState()
+    configMeta.selected = "Preset 1"
+    saveConfigStore()
+end
     if type(readfile) ~= "function" then
         return
     end
@@ -4240,6 +4276,11 @@ local function configNameList()
 end
 
 loadConfigStore()
+if next(configs) == nil then
+    configs["Preset 1"] = snapshotState()
+    configMeta.selected = "Preset 1"
+    saveConfigStore()
+end
 
 local selectedConfig = configMeta.selected
 if type(selectedConfig) ~= "string" or (configs[selectedConfig] == nil and selectedConfig ~= "Preset 1") then
@@ -4728,6 +4769,7 @@ local function formatClock(seconds)
 end
 
 local lastWebhookSentAt = os.clock()
+local lastAutoSaveAt = os.clock()
 task.spawn(function()
     while statsRunning do
         local st = NeverEngine:GetStats()
@@ -4758,6 +4800,14 @@ task.spawn(function()
             if os.clock() - lastWebhookSentAt >= intervalSec then
                 lastWebhookSentAt = os.clock()
                 sendDiscordWebhook(false)
+            end
+        end
+
+        if selectedConfig and selectedConfig ~= "" then
+            if (os.clock() - lastAutoSaveAt) >= 10 then
+                lastAutoSaveAt = os.clock()
+                configs[selectedConfig] = snapshotState()
+                saveConfigStore()
             end
         end
 
