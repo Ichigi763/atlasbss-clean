@@ -31,7 +31,7 @@ local C = {
 }
 
 local ARROW = "https://www.roblox.com/Thumbs/Asset.ashx?width=420&height=420&assetId=4731371541"
-local CHEVRON = "https://www.roblox.com/Thumbs/Asset.ashx?width=420&height=420&assetId=4744658743"
+local CHEVRON = "rbxassetid://4744658743"
 local SEARCH = "rbxassetid://10734943674"
 local INFO = "rbxassetid://10723415903"
 
@@ -452,7 +452,7 @@ function NeverUI:CreateWindow(options)
 				ScrollBarThickness = 2,
 				AutomaticCanvasSize = Enum.AutomaticSize.Y,
 				CanvasSize = UDim2.new(0, 0, 0, 0),
-				Visible = false,
+				Visible = Tab._active == true,
 			}, main)
 			create("UIPadding", { PaddingBottom = UDim.new(0, 5) }, scroll)
 
@@ -499,6 +499,7 @@ function NeverUI:CreateWindow(options)
 				TextSize = 13,
 				TextColor3 = C.Muted,
 				TextXAlignment = Enum.TextXAlignment.Left,
+				ZIndex = 2,
 			}, folder)
 			corner(header, 4)
 
@@ -510,6 +511,7 @@ function NeverUI:CreateWindow(options)
 				Image = ARROW,
 				ImageColor3 = Color3.new(1, 1, 1),
 				Rotation = Section._open and 90 or 180,
+				ZIndex = 2,
 			}, header)
 
 			local box = create("Frame", {
@@ -525,6 +527,7 @@ function NeverUI:CreateWindow(options)
 			create("UIPadding", {
 				PaddingTop = UDim.new(0, 12),
 				PaddingLeft = UDim.new(0, 10),
+				PaddingBottom = UDim.new(0, 6),
 			}, box)
 			create("UIListLayout", {
 				SortOrder = Enum.SortOrder.LayoutOrder,
