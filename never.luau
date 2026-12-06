@@ -2958,7 +2958,6 @@ function Engine:Start()
 
         updateSafeZones(State.SafeZones ~= false)
         updateWalkSpeed()
-        updateFly()
         stepAntiLag()
         stepAutoPlantSprout()
         triggerAutoDig()
@@ -4067,16 +4066,6 @@ pcall(function()
                     TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
                 end)
             end)
-        end
-    end)
-end)
-
-pcall(function()
-    local UserInputService = game:GetService("UserInputService")
-    UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if not gameProcessed and input.KeyCode == Enum.KeyCode.RightAlt then
-            State.FlyEnabled = not State.FlyEnabled
-            Window:Notify("Never", "Fly: " .. (State.FlyEnabled and "ON" or "OFF"), 2)
         end
     end)
 end)
