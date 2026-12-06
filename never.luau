@@ -1290,6 +1290,7 @@ local State = {
 
 -- Constants
 local TOKEN_LINK_TEXTURE = "rbxassetid://1629547638"
+local HONEY_TOKEN_TEXTURE = "rbxassetid://1472135114"
 local DEFAULT_FIELD_RADIUS = 45
 local NEARBY_TOKEN_RADIUS = 32
 local VICIOUS_SPIKE_RADIUS = 8
@@ -1910,6 +1911,25 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
         end
     end
 
+    -- Scan PoppablePlants (Blooms) in Workspace.Happenings.PoppablePlants
+    if State.FarmBlooms then
+        local happenings = Workspace:FindFirstChild("Happenings")
+        local poppable = happenings and happenings:FindFirstChild("PoppablePlants")
+        if poppable then
+            for _, plant in ipairs(poppable:GetChildren()) do
+                local pos = getInstancePosition(plant)
+                if pos then
+                    local inField = math.abs(pos.X - center.X) <= halfX
+                        and math.abs(pos.Z - center.Z) <= halfZ
+                        and math.abs(pos.Y - center.Y) <= 24
+                    if inField then
+                        table.insert(result.targets, { pos = pos, priority = 645, kind = "Bloom" })
+                    end
+                end
+            end
+        end
+    end
+
     return result
 end
 
@@ -1961,6 +1981,9 @@ local function getBestToken(
                 if not isPositionNearHazard(tokenPos, hazards) then
                     local frontDecal = child:FindFirstChild("FrontDecal")
                     local texture = if frontDecal and frontDecal:IsA("Decal") then frontDecal.Texture else ""
+                    if State.IgnoreHoneyTokens and (texture == HONEY_TOKEN_TEXTURE or child.BrickColor.Name == "Flame yellowish orange") then
+                        continue
+                    end
                     local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
 
                     local score = 400 - distFromPlayer
@@ -2072,8 +2095,12 @@ local function getActivePuffshroomPosition(): Vector3?
                 rank = 2
             end
 
-            if level >= minLevel and level <= maxLevel and rank >= minRank then
+            local puffField = getNearestFieldName(pos)
+            if level >= minLevel and level <= maxLevel and rank >= minRank and (not puffField or isInSelectedList(State.PuffAllowedFields, puffField)) then
                 local score = rank * 100 + (State.PuffHighLevelPriority and level * 10 or -level)
+                if puffField and State.PuffPriorityFields == puffField then
+                    score += 500
+                end
                 if score > bestScore then
                     bestScore = score
                     bestPos = pos
@@ -2262,6 +2289,23 @@ local function stepAntiLag()
             end
         end
     end
+    if State.HideMarks or State.HidePreciseTargets then
+        local particles = Workspace:FindFirstChild("Particles")
+        if particles then
+            for _, item in ipairs(particles:GetChildren()) do
+                if (State.HideMarks and item.Name == "AreaRing") or (State.HidePreciseTargets and item.Name == "Crosshair") then
+                    if item:IsA("BasePart") then
+                        pcall(function() item.Transparency = 1 end)
+                    end
+                    for _, desc in ipairs(item:GetDescendants()) do
+                        if desc:IsA("BasePart") or desc:IsA("Decal") then
+                            pcall(function() desc.Transparency = 1 end)
+                        end
+                    end
+                end
+            end
+        end
+    end
     if State.HideBees then
         local bees = Workspace:FindFirstChild("Bees")
         if bees then
@@ -2435,14 +2479,6 @@ local function updateSafeZones(enabled: boolean)
         local beeZone30 = decorations:FindFirstChild("30BeeZone")
         if beeZone30 then
             setSafeZoneInstance(beeZone30:FindFirstChild("Pit"), enabled)
-        end
-    end
-
-    local retroEvent = Workspace:FindFirstChild("RetroEvent")
-    if retroEvent then
-        local portal = retroEvent:FindFirstChild("RetroChallengePortal")
-        if portal then
-            setSafeZoneInstance(portal:FindFirstChild("Trigger"), enabled)
         end
     end
 end
@@ -2709,6 +2745,13 @@ local function stepAutoConvert(hrp: BasePart): boolean
     local isFull = capacity > 0 and pollen >= (capacity * math.min(percent / 100, 0.995))
 
     if not Engine._converting then
+        if State.ConvertOnlyInField then
+            local fCF, fSize = getFieldData(State.SelectedField or "Dandelion Field")
+            local fDist = Vector3.new(hrp.Position.X - fCF.Position.X, 0, hrp.Position.Z - fCF.Position.Z).Magnitude
+            if fDist > math.max(fSize.X, fSize.Z) * 0.5 + 8 or math.abs(hrp.Position.Y - fCF.Position.Y) > 24 then
+                return false
+            end
+        end
         if isFull then
             Engine._converting = true
             Engine._lastPollenSample = pollen
@@ -2924,6 +2967,29 @@ local function stepAutoFarm()
     local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5
 
     if horizontalDistToField > fieldRadius + 5 or verticalDistToField > 24 then
+        if State.UseRedCannon and horizontalDistToField > 180 and (os.clock() - (Engine._lastCannonAt or 0) >= 12) then
+            local toys = Workspace:FindFirstChild("Toys")
+            local cannon = toys and toys:FindFirstChild("Red Cannon")
+            local cannonPos = cannon and getInstancePosition(cannon)
+            if cannonPos and (hrp.Position - cannonPos).Magnitude < 160 then
+                Engine._lastCannonAt = os.clock()
+                task.spawn(function()
+                    Engine:MoveTo(CFrame.new(cannonPos + Vector3.new(0, 3, 0)))
+                    local events = ReplicatedStorage:FindFirstChild("Events")
+                    local toyEvent = events and events:FindFirstChild("ToyEvent")
+                    if toyEvent and toyEvent:IsA("RemoteEvent") then
+                        pcall(function()
+                            toyEvent:FireServer("Red Cannon")
+                        end)
+                    end
+                    task.wait(1.0)
+                    if Engine._running and not Engine._isRespawning then
+                        Engine:MoveTo(fieldCFrame)
+                    end
+                end)
+                return
+            end
+        end
         dispatchMove(fieldCFrame)
         return
     end
