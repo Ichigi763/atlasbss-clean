@@ -3261,6 +3261,16 @@ function Engine:Start()
     end
     task.spawn(claimFreeHive)
 
+    pcall(function()
+        local VirtualUser = game:GetService("VirtualUser")
+        Cleanup:AddConnection(LocalPlayer.Idled:Connect(function()
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
+        end))
+    end)
+
     Cleanup:AddConnection(LocalPlayer.CharacterAdded:Connect(function(newCharacter)
         if self._running then
             task.spawn(bindCharacter, newCharacter)
