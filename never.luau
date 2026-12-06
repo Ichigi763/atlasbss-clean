@@ -4208,11 +4208,6 @@ local configs = {}
 local configMeta = {}
 
 local function loadConfigStore()
-if next(configs) == nil then
-    configs["Preset 1"] = snapshotState()
-    configMeta.selected = "Preset 1"
-    saveConfigStore()
-end
     if type(readfile) ~= "function" then
         return
     end
