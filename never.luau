@@ -1159,12 +1159,7 @@ function NeverUI:CreateWindow(options)
 					for index, option in ipairs(data._options) do
 						local hasIcon = icons and icons[option]
 						local checked = multi and selectedMap[option]
-						local prefix
-						if hasIcon then
-							prefix = checked and "✓      " or "       "
-						else
-							prefix = checked and "✓ " or "   "
-						end
+						local textX = (hasIcon and (multi and 40 or 25)) or (multi and 20 or 6)
 						local optionButton = create("TextButton", {
 							Name = "DropdownButton",
 							Size = UDim2.new(1, 0, 0, 20),
@@ -1172,15 +1167,25 @@ function NeverUI:CreateWindow(options)
 							BackgroundTransparency = 1,
 							BorderSizePixel = 0,
 							AutoButtonColor = false,
-							Font = Enum.Font.GothamBold,
-							Text = prefix .. tostring(option),
-							TextColor3 = C.Muted,
-							TextSize = 14,
-							TextXAlignment = Enum.TextXAlignment.Left,
+							Text = "",
 							LayoutOrder = index,
 							ZIndex = 6,
 						}, objects)
 						corner(optionButton, 4)
+						if multi then
+							create("TextLabel", {
+								Name = "CheckLabel",
+								Position = UDim2.new(0, 4, 0, 0),
+								Size = UDim2.new(0, 14, 1, 0),
+								BackgroundTransparency = 1,
+								Font = Enum.Font.GothamBold,
+								Text = checked and "✓" or "",
+								TextColor3 = C.Muted,
+								TextSize = 13,
+								TextXAlignment = Enum.TextXAlignment.Center,
+								ZIndex = 7,
+							}, optionButton)
+						end
 						if hasIcon then
 							create("ImageLabel", {
 								Name = "ImageLabel",
@@ -1192,6 +1197,19 @@ function NeverUI:CreateWindow(options)
 								ZIndex = 7,
 							}, optionButton)
 						end
+						create("TextLabel", {
+							Name = "OptionText",
+							Position = UDim2.new(0, textX, 0, 0),
+							Size = UDim2.new(1, -textX, 1, 0),
+							BackgroundTransparency = 1,
+							Font = Enum.Font.GothamBold,
+							Text = tostring(option),
+							TextColor3 = C.Muted,
+							TextSize = 14,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							TextTruncate = Enum.TextTruncate.AtEnd,
+							ZIndex = 7,
+						}, optionButton)
 						optionButton.MouseButton1Click:Connect(function()
 							choose(option)
 						end)
@@ -1623,6 +1641,9 @@ local Engine = {
     _flyOrientation = nil :: AlignOrientation?,
     _trackedSpikes = {} :: { [Instance]: Vector3 },
     _lingeringSpikes = {} :: { { pos: Vector3, expireAt: number } },
+    _collectedTokens = {} :: { [Instance]: number },
+    _lastBloomCount = 0,
+    _bloomPoppedUntil = 0,
     _lastActiveSproutField = nil :: string?,
     _lastActiveSproutAt = 0,
     _sproutLootField = nil :: string?,
@@ -1876,6 +1897,7 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
                 break
             end
             if targetInst and (not targetInst.Parent or (targetInst:IsA("BasePart") and targetInst.Transparency >= 0.8 and not State.HideTokens)) then
+                self._collectedTokens[targetInst] = os.clock() + 2.5
                 reached = true
                 break
             end
@@ -1897,7 +1919,10 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
                 end
             end
             local flatDist = Vector3.new(hrp.Position.X - targetCFrame.Position.X, 0, hrp.Position.Z - targetCFrame.Position.Z).Magnitude
-            if flatDist <= 2.5 and math.abs(hrp.Position.Y - targetCFrame.Position.Y) <= 10 then
+            if flatDist <= 3.5 and math.abs(hrp.Position.Y - targetCFrame.Position.Y) <= 10 then
+                if targetInst then
+                    self._collectedTokens[targetInst] = now + 2.5
+                end
                 reached = true
                 break
             end
@@ -2167,13 +2192,14 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 if State.FarmFires or State.RefreshFlames then
                     table.insert(result.targets, { pos = pos, priority = 635, kind = "Fire" })
                 end
-            elseif string.find(name, "Petal", 1, true) and inFieldBounds then
-                if State.FarmPetals then
-                    table.insert(result.targets, { pos = pos, priority = 610, kind = "Petal" })
+            elseif string.find(string.lower(name), "petal", 1, true) and inFieldBounds then
+                if State.FarmPetals and not (Engine._collectedTokens[item] and now < Engine._collectedTokens[item]) then
+                    local petalPrio = if now < (Engine._bloomPoppedUntil or 0) then 1400 else 980
+                    table.insert(result.targets, { pos = pos, priority = petalPrio, kind = "Petal", inst = item })
                 end
-            elseif string.find(name, "Bloom", 1, true) and inFieldBounds then
+            elseif string.find(string.lower(name), "bloom", 1, true) and inFieldBounds then
                 if State.FarmBlooms then
-                    table.insert(result.targets, { pos = pos, priority = 630, kind = "Bloom" })
+                    table.insert(result.targets, { pos = pos, priority = 1150, kind = "Bloom" })
                 end
             elseif string.find(name, "Cloud", 1, true) and inFieldBounds then
                 if State.FarmUnderClouds then
@@ -2231,11 +2257,12 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
     end
 
     -- Scan PoppablePlants (Blooms) in Workspace.Happenings.PoppablePlants
-    if State.FarmBlooms then
+    if State.FarmBlooms or State.FarmPetals then
         local halfX, halfZ = fieldSize.X * 0.5, fieldSize.Z * 0.5
         local happenings = Workspace:FindFirstChild("Happenings")
         local poppable = happenings and happenings:FindFirstChild("PoppablePlants")
-        if poppable then
+        local bloomCount = 0
+        if poppable and State.FarmBlooms then
             for _, plant in ipairs(poppable:GetChildren()) do
                 local pos = getInstancePosition(plant)
                 if pos then
@@ -2243,11 +2270,16 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                         and math.abs(pos.Z - center.Z) <= halfZ
                         and math.abs(pos.Y - center.Y) <= 24
                     if inField then
-                        table.insert(result.targets, { pos = pos, priority = 645, kind = "Bloom" })
+                        bloomCount += 1
+                        table.insert(result.targets, { pos = pos, priority = 1150, kind = "Bloom" })
                     end
                 end
             end
         end
+        if bloomCount < (Engine._lastBloomCount or 0) then
+            Engine._bloomPoppedUntil = now + 10
+        end
+        Engine._lastBloomCount = bloomCount
     end
 
     return result
@@ -2296,8 +2328,17 @@ local function getBestToken(
     local bestToken: BasePart? = nil
     local bestScore = -math.huge
 
+    local now = os.clock()
     for _, child in ipairs(collectibles:GetChildren()) do
         if child:IsA("BasePart") and (State.HideTokens or child.Transparency < 0.8) then
+            local skipUntil = Engine._collectedTokens[child]
+            if skipUntil then
+                if now < skipUntil then
+                    continue
+                else
+                    Engine._collectedTokens[child] = nil
+                end
+            end
             -- Cap on duped token wait/focus: skip a link we already camped for SmileyWait seconds
             if Engine._tokenLinkSkipPart == child and (Engine._tokenLinkSkipUntil or 0) > os.clock() then
                 continue
@@ -4272,6 +4313,7 @@ local function stepAutoFarm()
     local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards, sproutLootMode)
     local bestParticlePos: Vector3? = nil
     local bestParticleKind: string? = nil
+    local bestParticleInst: Instance? = nil
     local bestParticleScore = -math.huge
 
     for _, pTarget in ipairs(particleScan.targets) do
@@ -4282,6 +4324,7 @@ local function stepAutoFarm()
                 bestParticleScore = score
                 bestParticlePos = pTarget.pos
                 bestParticleKind = pTarget.kind
+                bestParticleInst = (pTarget :: any).inst
             end
         end
     end
@@ -4334,8 +4377,10 @@ local function stepAutoFarm()
                 Engine._fastTweenBoost = true
                 dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Tween")
             else
-                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Walk")
+                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Walk", bestParticleInst)
             end
+        elseif bestParticleKind == "Petal" and bestParticleInst then
+            Engine._collectedTokens[bestParticleInst] = os.clock() + 2.5
         end
         return
     end
