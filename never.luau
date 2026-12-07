@@ -1263,6 +1263,20 @@ local State = {
     KillWindy = false,
     KillCommando = false,
     KillCrab = false,
+    KillTunnelBear = false,
+    KillKingBeetle = false,
+    KillMondo = false,
+    CollectMondoLoot = false,
+    PrepareMondo = false,
+    MondoKillAtMinutes = 15,
+    MondoPrepareSeconds = 20,
+    KillAphid = true,
+    KillLadybug = false,
+    KillRhino = false,
+    KillSpider = false,
+    KillMantis = false,
+    KillScorpion = false,
+    KillWerewolf = false,
 
     -- World Objectives
     FarmSprouts = false,
@@ -1315,6 +1329,26 @@ local WIND_AVOID_RADIUS = 22
 local DIG_INTERVAL = 0.12
 local WANDER_INTERVAL = 1.5
 local HIVE_TOGGLE_COOLDOWN = 2.5
+
+local FIELD_BEE_REQ: { [string]: number } = {
+    ["Sunflower Field"] = 0,
+    ["Dandelion Field"] = 0,
+    ["Mushroom Field"] = 0,
+    ["Blue Flower Field"] = 0,
+    ["Clover Field"] = 0,
+    ["Spider Field"] = 5,
+    ["Strawberry Field"] = 5,
+    ["Bamboo Field"] = 5,
+    ["Pineapple Patch"] = 10,
+    ["Stump Field"] = 10,
+    ["Cactus Field"] = 15,
+    ["Pumpkin Patch"] = 15,
+    ["Pine Tree Forest"] = 15,
+    ["Rose Field"] = 15,
+    ["Mountain Top Field"] = 25,
+    ["Coconut Field"] = 35,
+    ["Pepper Patch"] = 35,
+}
 
 -- All 17 Bee Swarm Simulator fields with fallback CFrames
 local FIELD_FALLBACKS: { [string]: CFrame } = {
@@ -1411,6 +1445,16 @@ local Engine = {
     _flyOrientation = nil :: AlignOrientation?,
     _trackedSpikes = {} :: { [Instance]: Vector3 },
     _lingeringSpikes = {} :: { { pos: Vector3, expireAt: number } },
+    _lastActiveSproutField = nil :: string?,
+    _lastActiveSproutAt = 0,
+    _sproutLootField = nil :: string?,
+    _sproutLootUntil = 0,
+    _lastMondoSeenAt = 0,
+    _mondoLootUntil = 0,
+    _lastMobJumpAt = 0,
+    _lastAntiLagHeavyAt = 0,
+    _lastEquipAt = 0,
+    _spawnerVisitedAt = {} :: { [Instance]: number },
 }
 
 function Engine:SetState(newState: { [string]: any })
@@ -2017,7 +2061,8 @@ local function getBestToken(
     fieldCenter: Vector3,
     fieldSize: Vector3,
     playerPos: Vector3,
-    hazards: { { pos: Vector3, radius: number } }
+    hazards: { { pos: Vector3, radius: number } },
+    sproutLootMode: boolean?
 ): (BasePart?, number)
     if not State.CollectTokens then
         return nil, -math.huge
@@ -2050,12 +2095,24 @@ local function getBestToken(
                 if not isPositionNearHazard(tokenPos, hazards) then
                     local frontDecal = child:FindFirstChild("FrontDecal")
                     local texture = if frontDecal and frontDecal:IsA("Decal") then frontDecal.Texture else ""
-                    if State.IgnoreHoneyTokens and (texture == HONEY_TOKEN_TEXTURE or child.BrickColor.Name == "Flame yellowish orange") then
+                    local isHoney = (texture == HONEY_TOKEN_TEXTURE or child.BrickColor.Name == "Flame yellowish orange")
+                    if State.IgnoreHoneyTokens and isHoney then
                         continue
                     end
                     local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
+                    local isBeeAbility = (child.BrickColor.Name == "Pastel blue-green") and not isSticker and not isTokenLink
+                    local isResourceDrop = not isBeeAbility and not isHoney
 
                     local score = 600 - distFromPlayer * 3
+                    if sproutLootMode then
+                        if isResourceDrop or isSticker then
+                            score += 1800
+                        elseif isTokenLink then
+                            score += 1200
+                        elseif isBeeAbility then
+                            score -= 350
+                        end
+                    end
                     if isSticker and State.CollectStickers then
                         score += 500
                     end
@@ -2110,25 +2167,108 @@ local function getNearestFieldName(pos: Vector3): string?
     return nearestField
 end
 
-local function getActiveSproutPosition(): Vector3?
+local SPROUT_RARITY_RANK: { [string]: number } = {
+    Basic = 1,
+    Rare = 2,
+    Moon = 3,
+    Epic = 4,
+    Gummy = 5,
+    Festive = 6,
+    Legendary = 7,
+    Debug = 8,
+    Supreme = 9,
+}
+
+local function getPlayerBeeCount(): number
+    local honeycombs = Workspace:FindFirstChild("Honeycombs")
+    if honeycombs and LocalPlayer then
+        for _, hive in ipairs(honeycombs:GetChildren()) do
+            local owner = hive:FindFirstChild("Owner")
+            if owner and owner:IsA("ObjectValue") and owner.Value == LocalPlayer then
+                local cells = hive:FindFirstChild("Cells")
+                if cells then
+                    local count = 0
+                    for _, cell in ipairs(cells:GetChildren()) do
+                        local cellType = cell:FindFirstChild("CellType")
+                        if cellType and cellType:IsA("StringValue") and cellType.Value ~= "" and cellType.Value ~= "Empty" then
+                            count += 1
+                        end
+                    end
+                    if count > 0 then
+                        return count
+                    end
+                end
+            end
+        end
+    end
+    return 50
+end
+
+local function isFieldUnlocked(fieldName: string): boolean
+    local req = FIELD_BEE_REQ[fieldName] or 0
+    if req <= 0 then
+        return true
+    end
+    return getPlayerBeeCount() >= req
+end
+
+local function getSproutRarity(sprout: Instance): string
+    local attr = sprout:GetAttribute("SproutType") or sprout:GetAttribute("Rarity")
+    local text = tostring(attr or sprout.Name)
+    for _, desc in ipairs(sprout:GetDescendants()) do
+        if desc:IsA("TextLabel") and desc.Text ~= "" then
+            text ..= " " .. desc.Text
+        end
+    end
+    local lower = string.lower(text)
+    if string.find(lower, "supreme", 1, true) then return "Supreme" end
+    if string.find(lower, "debug", 1, true) then return "Debug" end
+    if string.find(lower, "legendary", 1, true) then return "Legendary" end
+    if string.find(lower, "festive", 1, true) then return "Festive" end
+    if string.find(lower, "gummy", 1, true) then return "Gummy" end
+    if string.find(lower, "epic", 1, true) then return "Epic" end
+    if string.find(lower, "moon", 1, true) then return "Moon" end
+    if string.find(lower, "rare", 1, true) then return "Rare" end
+    return "Basic"
+end
+
+local function getActiveSproutInfo(): (Vector3?, string?)
     if not State.FarmSprouts then
-        return nil
+        return nil, nil
     end
     local sprouts = Workspace:FindFirstChild("Sprouts")
     if not sprouts then
-        return nil
+        return nil, nil
     end
+
+    local bestPos: Vector3? = nil
+    local bestField: string? = nil
+    local bestRank = -1
 
     for _, sprout in ipairs(sprouts:GetChildren()) do
         local pos = getInstancePosition(sprout)
         if pos then
             local fieldName = getNearestFieldName(pos)
-            if not fieldName or isInSelectedList(State.SproutAllowedFields, fieldName) then
-                return pos
+            local allowed = not fieldName or (isFieldUnlocked(fieldName) and isInSelectedList(State.SproutAllowedFields, fieldName))
+            if allowed then
+                local rarity = getSproutRarity(sprout)
+                if isInSelectedList(State.SproutRarity, rarity) then
+                    local rank = SPROUT_RARITY_RANK[rarity] or 1
+                    if rank > bestRank then
+                        bestRank = rank
+                        bestPos = pos
+                        bestField = fieldName
+                    end
+                end
             end
         end
     end
-    return nil
+    return bestPos, bestField
+end
+
+local function getActiveSproutPosition(): Vector3?
+    local pos = getActiveSproutInfo()
+    return pos
 end
 
 local PUFF_RARITY_RANK = { Common = 1, Rare = 2, Epic = 3, Legendary = 4, Mythic = 5 }
@@ -2399,6 +2539,10 @@ local function stepAntiLag()
             for _, item in ipairs(bees:GetDescendants()) do
                 if item:IsA("BasePart") or item:IsA("Decal") then
                     pcall(function() item.Transparency = 1 end)
+                elseif item:IsA("BillboardGui") then
+                    pcall(function() item.Enabled = false end)
+                elseif item:IsA("ParticleEmitter") or item:IsA("Trail") then
+                    pcall(function() item.Enabled = false end)
                 end
             end
         end
@@ -2408,6 +2552,8 @@ local function stepAntiLag()
         if flowers then
             for _, item in ipairs(flowers:GetDescendants()) do
                 if item:IsA("BasePart") then
+                    pcall(function() item.Transparency = 1 end)
+                elseif item:IsA("Decal") or item:IsA("Texture") then
                     pcall(function() item.Transparency = 1 end)
                 end
             end
@@ -2427,6 +2573,48 @@ local function stepAntiLag()
             for _, item in ipairs(map:GetDescendants()) do
                 if item:IsA("Texture") or item:IsA("Decal") then
                     pcall(function() item:Destroy() end)
+                end
+            end
+        end
+    end
+    if State.AntiLag then
+        local now = os.clock()
+        if now - (Engine._lastAntiLagHeavyAt or 0) >= 3.0 then
+            Engine._lastAntiLagHeavyAt = now
+            local lighting = game:GetService("Lighting")
+            pcall(function()
+                lighting.GlobalShadows = false
+                lighting.FogEnd = 9e9
+            end)
+            for _, eff in ipairs(lighting:GetChildren()) do
+                if eff:IsA("PostEffect") then
+                    pcall(function() (eff :: any).Enabled = false end)
+                elseif eff:IsA("Atmosphere") then
+                    pcall(function() (eff :: any).Density = 0 end)
+                end
+            end
+            local terrain = Workspace:FindFirstChildOfClass("Terrain")
+            if terrain then
+                pcall(function()
+                    terrain.WaterWaveSize = 0
+                    terrain.WaterWaveSpeed = 0
+                    terrain.WaterReflectance = 0
+                    terrain.WaterTransparency = 0
+                    (terrain :: any).Decoration = false
+                end)
+            end
+            local map = Workspace:FindFirstChild("Map")
+            if map then
+                for _, item in ipairs(map:GetDescendants()) do
+                    if item:IsA("BasePart") then
+                        pcall(function()
+                            item.CastShadow = false
+                            item.Material = Enum.Material.SmoothPlastic
+                            item.Reflectance = 0
+                        end)
+                    elseif item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Smoke") or item:IsA("Fire") or item:IsA("Sparkles") then
+                        pcall(function() (item :: any).Enabled = false end)
+                    end
                 end
             end
         end
@@ -2491,28 +2679,113 @@ local function getNearestHiddenSticker(playerPos: Vector3, hazards: { { pos: Vec
     return bestPos
 end
 
-local function getTargetMonsterOffset(): CFrame?
+local function getMondoTarget(): (CFrame?, boolean)
     local monsters = Workspace:FindFirstChild("Monsters")
-    if not monsters then
-        return nil
+    local mondoAlivePos: Vector3? = nil
+    if monsters then
+        for _, mob in ipairs(monsters:GetChildren()) do
+            if string.find(string.lower(mob.Name), "mondo", 1, true) then
+                local mobHum = mob:FindFirstChildOfClass("Humanoid")
+                if not mobHum or mobHum.Health > 0 then
+                    mondoAlivePos = getInstancePosition(mob)
+                    break
+                end
+            end
+        end
     end
 
-    local checks: { { enabled: boolean, keyword: string, offset: Vector3 } } = {
-        { enabled = State.KillVicious, keyword = "vicious", offset = Vector3.new(0, 14, 10) },
-        { enabled = State.KillWindy, keyword = "windy", offset = Vector3.new(0, 12, 12) },
-        { enabled = State.KillCommando, keyword = "commando", offset = Vector3.new(0, 10, 12) },
-        { enabled = State.KillCrab, keyword = "coconut crab", offset = Vector3.new(0, 18, 16) },
+    local now = os.clock()
+    if mondoAlivePos then
+        Engine._lastMondoSeenAt = now
+        if State.KillMondo then
+            return CFrame.new(mondoAlivePos + Vector3.new(0, 14, 10)), false
+        end
+    elseif (Engine._lastMondoSeenAt or 0) > 0 and (now - Engine._lastMondoSeenAt) < 3 then
+        Engine._lastMondoSeenAt = 0
+        if State.CollectMondoLoot then
+            Engine._mondoLootUntil = now + 15
+        end
+    end
+
+    if (Engine._mondoLootUntil or 0) > now and State.CollectMondoLoot then
+        return FIELD_FALLBACKS["Mountain Top Field"], true
+    end
+
+    if State.PrepareMondo then
+        local secIntoHour = os.time() % 3600
+        local secUntilSpawn = (3600 - secIntoHour) % 3600
+        local prepSec = tonumber(State.MondoPrepareSeconds) or 20
+        if secUntilSpawn <= prepSec then
+            return FIELD_FALLBACKS["Mountain Top Field"], false
+        end
+    end
+
+    return nil, false
+end
+
+local function isSpawnerReady(spawner: Instance): boolean
+    for _, desc in ipairs(spawner:GetDescendants()) do
+        if desc:IsA("TextLabel") and desc.Visible then
+            local txt = desc.Text or ""
+            if string.find(txt, ":", 1, true) or string.match(txt, "%d") then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+local function getTargetMonsterOffset(): CFrame?
+    local monsters = Workspace:FindFirstChild("Monsters")
+    local checks: { { enabled: boolean, keyword: string, spawnerKey: string, offset: Vector3 } } = {
+        { enabled = State.KillVicious, keyword = "vicious", spawnerKey = "", offset = Vector3.new(0, 14, 10) },
+        { enabled = State.KillWindy, keyword = "windy", spawnerKey = "", offset = Vector3.new(0, 12, 12) },
+        { enabled = State.KillMondo, keyword = "mondo", spawnerKey = "", offset = Vector3.new(0, 14, 10) },
+        { enabled = State.KillCommando, keyword = "commando", spawnerKey = "commando", offset = Vector3.new(0, 10, 12) },
+        { enabled = State.KillCrab, keyword = "coconut crab", spawnerKey = "coconutcrab", offset = Vector3.new(0, 18, 16) },
+        { enabled = State.KillTunnelBear, keyword = "tunnel bear", spawnerKey = "tunnelbear", offset = Vector3.new(0, 12, 14) },
+        { enabled = State.KillKingBeetle, keyword = "king beetle", spawnerKey = "king beetle", offset = Vector3.new(0, 10, 12) },
+        { enabled = State.KillAphid, keyword = "aphid", spawnerKey = "", offset = Vector3.new(0, 8, 6) },
+        { enabled = State.KillLadybug, keyword = "ladybug", spawnerKey = "ladybug", offset = Vector3.new(0, 8, 6) },
+        { enabled = State.KillRhino, keyword = "rhino", spawnerKey = "rhino", offset = Vector3.new(0, 8, 6) },
+        { enabled = State.KillSpider, keyword = "spider", spawnerKey = "spider", offset = Vector3.new(0, 10, 8) },
+        { enabled = State.KillMantis, keyword = "mantis", spawnerKey = "mantis", offset = Vector3.new(0, 10, 8) },
+        { enabled = State.KillScorpion, keyword = "scorpion", spawnerKey = "rosebush", offset = Vector3.new(0, 8, 6) },
+        { enabled = State.KillWerewolf, keyword = "werewolf", spawnerKey = "werewolf", offset = Vector3.new(0, 12, 10) },
     }
 
-    for _, cfg in ipairs(checks) do
-        if cfg.enabled then
-            for _, mob in ipairs(monsters:GetChildren()) do
-                if string.find(string.lower(mob.Name), cfg.keyword, 1, true) then
-                    local mobHum = mob:FindFirstChildOfClass("Humanoid")
-                    if not mobHum or mobHum.Health > 0 then
-                        local mobPos = getInstancePosition(mob)
-                        if mobPos then
-                            return CFrame.new(mobPos + cfg.offset)
+    if monsters then
+        for _, cfg in ipairs(checks) do
+            if cfg.enabled then
+                for _, mob in ipairs(monsters:GetChildren()) do
+                    if string.find(string.lower(mob.Name), cfg.keyword, 1, true) then
+                        local mobHum = mob:FindFirstChildOfClass("Humanoid")
+                        if not mobHum or mobHum.Health > 0 then
+                            local mobPos = getInstancePosition(mob)
+                            if mobPos then
+                                return CFrame.new(mobPos + cfg.offset)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local spawners = Workspace:FindFirstChild("MonsterSpawners")
+    if spawners then
+        local now = os.clock()
+        for _, cfg in ipairs(checks) do
+            if cfg.enabled and cfg.spawnerKey ~= "" then
+                for _, spawner in ipairs(spawners:GetChildren()) do
+                    if string.find(string.lower(spawner.Name), cfg.spawnerKey, 1, true) then
+                        local lastVisit = Engine._spawnerVisitedAt[spawner] or 0
+                        if now - lastVisit >= 20 and isSpawnerReady(spawner) then
+                            local spPos = getInstancePosition(spawner)
+                            if spPos then
+                                Engine._spawnerVisitedAt[spawner] = now
+                                return CFrame.new(spPos + Vector3.new(0, 3, 0))
+                            end
                         end
                     end
                 end
@@ -2521,6 +2794,33 @@ local function getTargetMonsterOffset(): CFrame?
     end
 
     return nil
+end
+
+local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
+    if not State.AvoidViciousSpikes then
+        return
+    end
+    local now = os.clock()
+    if now - (Engine._lastMobJumpAt or 0) < 0.95 then
+        return
+    end
+    local monsters = Workspace:FindFirstChild("Monsters")
+    if not monsters then
+        return
+    end
+    for _, mob in ipairs(monsters:GetChildren()) do
+        local mobHum = mob:FindFirstChildOfClass("Humanoid")
+        if not mobHum or mobHum.Health > 0 then
+            local mobPos = getInstancePosition(mob)
+            if mobPos and (mobPos - hrp.Position).Magnitude <= 28 then
+                Engine._lastMobJumpAt = now
+                pcall(function()
+                    hum.Jump = true
+                end)
+                return
+            end
+        end
+    end
 end
 
 -- SafeZones Helper
@@ -2716,9 +3016,9 @@ local function updateFly()
     Engine._flyOrientation.CFrame = CFrame.lookAt(Vector3.zero, lookDir)
 end
 
--- Auto-Dig Trigger
+-- Auto-Dig Trigger (continuous everywhere while AutoDig is ON)
 local function triggerAutoDig()
-    if not State.AutoDig or Engine._converting then
+    if not State.AutoDig then
         return
     end
 
@@ -2727,6 +3027,19 @@ local function triggerAutoDig()
         return
     end
     Engine._lastDigTime = now
+
+    local char = getCharacter()
+    local hum = getHumanoid(char)
+    if char and hum and not char:FindFirstChildOfClass("Tool") and (now - (Engine._lastEquipAt or 0) >= 1.0) then
+        local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+        local bpTool = bp and bp:FindFirstChildOfClass("Tool")
+        if bpTool then
+            Engine._lastEquipAt = now
+            pcall(function()
+                hum:EquipTool(bpTool)
+            end)
+        end
+    end
 
     local events = ReplicatedStorage:FindFirstChild("Events")
     local toolCollect = if events then events:FindFirstChild("ToolCollect") else nil
@@ -2737,7 +3050,6 @@ local function triggerAutoDig()
         end)
     end
 
-    local char = getCharacter()
     local localCollect = if events then events:FindFirstChild("LocalCollect") else nil
     if localCollect and localCollect:IsA("BindableEvent") then
         pcall(function()
@@ -2976,9 +3288,11 @@ local function stepAutoFarm()
 
     local hrp = getRootPart()
     local hum = getHumanoid()
-    if not hrp or not hum or hum.FloorMaterial == Enum.Material.Air then
+    if not hrp or not hum then
         return
     end
+
+    stepAvoidMobsJump(hrp, hum)
 
     -- 1. Auto-Convert Priority
     if stepAutoConvert(hrp) then
@@ -2989,7 +3303,7 @@ local function stepAutoFarm()
         return
     end
 
-    -- Determine active farming center & bounds (Sprout override or SelectedField)
+    -- Determine active farming center & bounds (Sprout / Sprout Loot / Mondo / Puffshroom / Guiding Star / SelectedField)
     local field2 = State.Field2
     local field3 = State.Field3
     local rotateInterval = tonumber(State.FieldInterval) or 10
@@ -3013,19 +3327,45 @@ local function stepAutoFarm()
         fieldName = field3
     end
     local fieldCFrame, fieldSize = getFieldData(fieldName)
-    local sproutPos = getActiveSproutPosition()
+    local sproutLootMode = false
+    local nowClock = os.clock()
+    local sproutPos, sproutField = getActiveSproutInfo()
+    local mondoTarget, mondoLoot = getMondoTarget()
     if sproutPos then
+        if sproutField then
+            fieldName = sproutField
+            Engine._lastActiveSproutField = sproutField
+            Engine._lastActiveSproutAt = nowClock
+        end
         fieldCFrame = CFrame.new(sproutPos.X, sproutPos.Y + 3.5, sproutPos.Z)
         fieldSize = Vector3.new(60, 10, 60)
     else
-        local puffPos = getActivePuffshroomPosition()
-        if puffPos then
-            fieldCFrame = CFrame.new(puffPos.X, puffPos.Y + 3.5, puffPos.Z)
-            fieldSize = Vector3.new(55, 10, 55)
-        elseif State.AutoGuidingStar then
-            local guidingField = getGuidingStarField()
-            if guidingField then
-                fieldCFrame, fieldSize = getFieldData(guidingField)
+        if Engine._lastActiveSproutField and (nowClock - (Engine._lastActiveSproutAt or 0)) < 3 then
+            Engine._sproutLootField = Engine._lastActiveSproutField
+            Engine._sproutLootUntil = nowClock + 18
+            Engine._lastActiveSproutField = nil
+        end
+        if Engine._sproutLootField and nowClock < (Engine._sproutLootUntil or 0) then
+            fieldName = Engine._sproutLootField
+            fieldCFrame, fieldSize = getFieldData(fieldName)
+            sproutLootMode = true
+        elseif mondoTarget then
+            fieldName = "Mountain Top Field"
+            fieldCFrame = mondoTarget
+            fieldSize = Vector3.new(65, 10, 65)
+            sproutLootMode = mondoLoot
+        else
+            Engine._sproutLootField = nil
+            local puffPos = getActivePuffshroomPosition()
+            if puffPos then
+                fieldCFrame = CFrame.new(puffPos.X, puffPos.Y + 3.5, puffPos.Z)
+                fieldSize = Vector3.new(55, 10, 55)
+            elseif State.AutoGuidingStar then
+                local guidingField = getGuidingStarField()
+                if guidingField then
+                    fieldName = guidingField
+                    fieldCFrame, fieldSize = getFieldData(guidingField)
+                end
             end
         end
     end
@@ -3136,7 +3476,7 @@ local function stepAutoFarm()
     end
 
     -- 6. Collect best Token or Particle Target inside field
-    local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards)
+    local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards, sproutLootMode)
     local bestParticlePos: Vector3? = nil
     local bestParticleKind: string? = nil
     local bestParticleScore = -math.huge
@@ -4089,9 +4429,9 @@ flagToggle(CrabSec, "Auto Oil", "AutoOilCrab", false)
 local MondoSec = CombatTab:AddSection("Mondo Chick", "left", true)
 flagToggle(MondoSec, "Auto Kill Mondo Chick", "KillMondo", false)
 flagToggle(MondoSec, "Collect Mondo Chick Loot", "CollectMondoLoot", false)
-MondoSec:AddSlider({ Title = "Time To Kill Mondo Chick At (minutes)", Min = 1, Max = 60, Default = 15 })
+registerBound("MondoKillAtMinutes", MondoSec:AddSlider({ Title = "Time To Kill Mondo Chick At (minutes)", Min = 1, Max = 60, Default = 15, Callback = function(v) State.MondoKillAtMinutes = v end }))
 flagToggle(MondoSec, "Prepare To Kill Mondo Chick", "PrepareMondo", false)
-MondoSec:AddSlider({ Title = "Time Before Spawning (seconds)", Min = 1, Max = 60, Default = 20 })
+registerBound("MondoPrepareSeconds", MondoSec:AddSlider({ Title = "Time Before Spawning (seconds)", Min = 1, Max = 60, Default = 20, Callback = function(v) State.MondoPrepareSeconds = v end }))
 local BossTimersSec = CombatTab:AddSection("Boss Timers", "right", true)
 BossTimersSec:AddLabel("Commando Chick: ✅")
 BossTimersSec:AddLabel("Coconut Crab: ✅")
