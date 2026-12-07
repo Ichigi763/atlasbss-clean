@@ -3871,6 +3871,100 @@ function Engine:Stop()
     Cleanup:Destroy()
 end
 
+function Engine:GetSpawnerTimers(): { [string]: string }
+    local result: { [string]: string } = {}
+    local spawners = Workspace:FindFirstChild("MonsterSpawners")
+    local monsters = Workspace:FindFirstChild("Monsters")
+
+    local function isMobAlive(keyword: string): boolean
+        if not monsters then
+            return false
+        end
+        for _, mob in ipairs(monsters:GetChildren()) do
+            if string.find(string.lower(mob.Name), keyword, 1, true) then
+                local mobHum = mob:FindFirstChildOfClass("Humanoid")
+                if not mobHum or mobHum.Health > 0 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function readSpawnerStatus(spawnerKeys: { string }, aliveKeyword: string): string
+        if isMobAlive(aliveKeyword) then
+            return "⚔️ Alive"
+        end
+        if not spawners then
+            return "✅"
+        end
+        local bestTimer: string? = nil
+        local foundAny = false
+        for _, spawner in ipairs(spawners:GetChildren()) do
+            local nameLower = string.lower(spawner.Name)
+            local matched = false
+            for _, k in ipairs(spawnerKeys) do
+                if string.find(nameLower, k, 1, true) then
+                    matched = true
+                    break
+                end
+            end
+            if matched then
+                foundAny = true
+                local spTimer: string? = nil
+                for _, desc in ipairs(spawner:GetDescendants()) do
+                    if desc:IsA("TextLabel") and desc.Visible then
+                        local bb = desc:FindFirstAncestorWhichIsA("BillboardGui")
+                        if not bb or bb.Enabled then
+                            local txt = desc.Text or ""
+                            if string.match(txt, "%d+:%d+") or string.match(txt, "^%s*%d+s%s*$") then
+                                spTimer = txt
+                                break
+                            end
+                        end
+                    end
+                end
+                if not spTimer then
+                    return "✅"
+                elseif not bestTimer then
+                    bestTimer = spTimer
+                end
+            end
+        end
+        if not foundAny then
+            return "✅"
+        end
+        return bestTimer or "✅"
+    end
+
+    result["Commando Chick"] = readSpawnerStatus({ "commando" }, "commando")
+    result["Coconut Crab"] = readSpawnerStatus({ "coconutcrab", "coconut crab" }, "coconut crab")
+    result["Tunnel Bear"] = readSpawnerStatus({ "tunnelbear", "tunnel bear" }, "tunnel bear")
+    result["King Beetle"] = readSpawnerStatus({ "king beetle" }, "king beetle")
+    result["Stump Snail"] = readSpawnerStatus({ "stumpsnail", "stump snail" }, "stump snail")
+    result["Werewolf"] = readSpawnerStatus({ "werewolf" }, "werewolf")
+    result["Spider"] = readSpawnerStatus({ "spider" }, "spider")
+    result["Mantis"] = readSpawnerStatus({ "mantis" }, "mantis")
+    result["Scorpion"] = readSpawnerStatus({ "rosebush", "scorpion" }, "scorpion")
+    result["Ladybug"] = readSpawnerStatus({ "ladybug", "mushroombush" }, "ladybug")
+    result["Rhino Beetle"] = readSpawnerStatus({ "rhino", "pineapplebeetle" }, "rhino")
+
+    if isMobAlive("mondo") then
+        result["Mondo Chick"] = "⚔️ Alive"
+    else
+        local okTime, srvTime = pcall(function()
+            return Workspace:GetServerTimeNow()
+        end)
+        local unixNow = if okTime and type(srvTime) == "number" and srvTime > 0 then math.floor(srvTime) else os.time()
+        local secUntil = (3600 - (unixNow % 3600)) % 3600
+        local mins = math.floor(secUntil / 60)
+        local secs = secUntil % 60
+        result["Mondo Chick"] = string.format("%02d:%02d", mins, secs)
+    end
+
+    return result
+end
+
 return Engine
 end)()
 
@@ -4593,11 +4687,23 @@ registerBound("MondoKillAtMinutes", MondoSec:AddSlider({ Title = "Time To Kill M
 flagToggle(MondoSec, "Prepare To Kill Mondo Chick", "PrepareMondo", false)
 registerBound("MondoPrepareSeconds", MondoSec:AddSlider({ Title = "Time Before Spawning (seconds)", Min = 1, Max = 60, Default = 20, Callback = function(v) State.MondoPrepareSeconds = v end }))
 local BossTimersSec = CombatTab:AddSection("Boss Timers", "right", true)
-BossTimersSec:AddLabel("Commando Chick: ✅")
-BossTimersSec:AddLabel("Coconut Crab: ✅")
-BossTimersSec:AddLabel("Tunnel Bear: ✅")
-BossTimersSec:AddLabel("King Beetle: ✅")
-BossTimersSec:AddLabel("Stump Snail: ✅")
+local BossTimerLabels = {
+    { key = "Commando Chick", label = BossTimersSec:AddLabel("Commando Chick: ✅") },
+    { key = "Coconut Crab", label = BossTimersSec:AddLabel("Coconut Crab: ✅") },
+    { key = "Tunnel Bear", label = BossTimersSec:AddLabel("Tunnel Bear: ✅") },
+    { key = "King Beetle", label = BossTimersSec:AddLabel("King Beetle: ✅") },
+    { key = "Stump Snail", label = BossTimersSec:AddLabel("Stump Snail: ✅") },
+    { key = "Mondo Chick", label = BossTimersSec:AddLabel("Mondo Chick: --:--") },
+}
+local MobTimersSec = CombatTab:AddSection("Mob Timers", "right", true)
+local MobTimerLabels = {
+    { key = "Werewolf", label = MobTimersSec:AddLabel("Werewolf: ✅") },
+    { key = "Spider", label = MobTimersSec:AddLabel("Spider: ✅") },
+    { key = "Mantis", label = MobTimersSec:AddLabel("Mantis: ✅") },
+    { key = "Scorpion", label = MobTimersSec:AddLabel("Scorpion: ✅") },
+    { key = "Ladybug", label = MobTimersSec:AddLabel("Ladybug: ✅") },
+    { key = "Rhino Beetle", label = MobTimersSec:AddLabel("Rhino Beetle: ✅") },
+}
 local WindySec = CombatTab:AddSection("Windy Bee", "right", true)
 flagToggle(WindySec, "Auto Kill Windy Bee", "KillWindy", false)
 flagToggle(WindySec, "Auto Donate Cloud Vials", "AutoDonateCloudVials", false)
@@ -5575,6 +5681,30 @@ task.spawn(function()
             local bars = math.floor((v / maxBucket) * 12 + 0.5)
             local barStr = string.rep("#", bars)
             HourlyGraphLabels[i + 1]:Set(string.format("H%d: %s (%s)", i, barStr ~= "" and barStr or ".", formatNum(v)))
+        end
+
+        if type(NeverEngine.GetSpawnerTimers) == "function" then
+            local okTimers, timers = pcall(function()
+                return NeverEngine:GetSpawnerTimers()
+            end)
+            if okTimers and type(timers) == "table" then
+                for _, item in ipairs(BossTimerLabels) do
+                    local val = timers[item.key]
+                    if val then
+                        pcall(function()
+                            item.label:Set(item.key .. ": " .. tostring(val))
+                        end)
+                    end
+                end
+                for _, item in ipairs(MobTimerLabels) do
+                    local val = timers[item.key]
+                    if val then
+                        pcall(function()
+                            item.label:Set(item.key .. ": " .. tostring(val))
+                        end)
+                    end
+                end
+            end
         end
 
         if State.WebhookEnabled then
