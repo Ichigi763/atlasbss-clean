@@ -1664,6 +1664,7 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
     local completed = false
 
     if mode == "Walk" then
+        self._fastTweenBoost = false
         setCharacterNoclip(false)
         local reached = false
         local waitDone = false
@@ -1687,7 +1688,7 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
             if not getHumanoid(char) or not getRootPart(char) then
                 break
             end
-            if targetInst and (not targetInst.Parent or (targetInst:IsA("BasePart") and targetInst.Transparency >= 0.8)) then
+            if targetInst and (not targetInst.Parent or (targetInst:IsA("BasePart") and targetInst.Transparency >= 0.8 and not State.HideTokens)) then
                 reached = true
                 break
             end
@@ -1772,10 +1773,12 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
                 self._activeTween = nil
             end
 
-            if char.Parent then
-                zeroAssemblyVelocity(char)
+            if self._moveGeneration == myGen then
+                if char.Parent then
+                    zeroAssemblyVelocity(char)
+                end
+                setCharacterNoclip(false)
             end
-            setCharacterNoclip(false)
         end
     end
 
@@ -2057,6 +2060,18 @@ local function isPositionNearHazard(position: Vector3, hazards: { { pos: Vector3
 end
 
 -- Token Collector Scanner
+local function isInSelectedList(list: any, item: string): boolean
+    if type(list) ~= "table" or #list == 0 then
+        return true
+    end
+    for _, v in ipairs(list) do
+        if v == item then
+            return true
+        end
+    end
+    return false
+end
+
 local function getBestToken(
     fieldCenter: Vector3,
     fieldSize: Vector3,
@@ -2101,7 +2116,7 @@ local function getBestToken(
                     end
                     local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
                     local isBeeAbility = (child.BrickColor.Name == "Pastel blue-green") and not isSticker and not isTokenLink
-                    local isResourceDrop = not isBeeAbility and not isHoney
+                    local isResourceDrop = not isBeeAbility and not isHoney and not isTokenLink
 
                     local score = 600 - distFromPlayer * 3
                     if sproutLootMode then
@@ -2142,18 +2157,6 @@ local function getBestToken(
 end
 
 -- World Objectives: Sprouts, Hidden Stickers, Monsters
-local function isInSelectedList(list: any, item: string): boolean
-    if type(list) ~= "table" or #list == 0 then
-        return true
-    end
-    for _, v in ipairs(list) do
-        if v == item then
-            return true
-        end
-    end
-    return false
-end
-
 local function getNearestFieldName(pos: Vector3): string?
     local nearestField: string? = nil
     local nearestDist = math.huge
@@ -2558,45 +2561,51 @@ local function stepAntiLag()
     if State.HideBees then
         local bees = Workspace:FindFirstChild("Bees")
         if bees then
-            for _, item in ipairs(bees:GetDescendants()) do
-                if item:IsA("BasePart") or item:IsA("Decal") then
-                    pcall(function() item.Transparency = 1 end)
-                elseif item:IsA("BillboardGui") then
-                    pcall(function() item.Enabled = false end)
-                elseif item:IsA("ParticleEmitter") or item:IsA("Trail") then
-                    pcall(function() item.Enabled = false end)
+            pcall(function()
+                for _, item in ipairs(bees:GetDescendants()) do
+                    if item:IsA("BasePart") or item:IsA("Decal") then
+                        item.Transparency = 1
+                    elseif item:IsA("BillboardGui") then
+                        item.Enabled = false
+                    elseif item:IsA("ParticleEmitter") or item:IsA("Trail") then
+                        item.Enabled = false
+                    end
                 end
-            end
+            end)
         end
     end
     if State.HideFlowers then
         local flowers = Workspace:FindFirstChild("Flowers")
         if flowers then
-            for _, item in ipairs(flowers:GetDescendants()) do
-                if item:IsA("BasePart") then
-                    pcall(function() item.Transparency = 1 end)
-                elseif item:IsA("Decal") or item:IsA("Texture") then
-                    pcall(function() item.Transparency = 1 end)
+            pcall(function()
+                for _, item in ipairs(flowers:GetDescendants()) do
+                    if item:IsA("BasePart") or item:IsA("Decal") or item:IsA("Texture") then
+                        item.Transparency = 1
+                    end
                 end
-            end
+            end)
         end
     end
     if State.DestroyBalloons then
         local balloons = Workspace:FindFirstChild("Balloons")
         if balloons then
-            for _, b in ipairs(balloons:GetChildren()) do
-                pcall(function() b:Destroy() end)
-            end
+            pcall(function()
+                for _, b in ipairs(balloons:GetChildren()) do
+                    b:Destroy()
+                end
+            end)
         end
     end
     if State.DestroyTextures or State.AntiLag then
         local map = Workspace:FindFirstChild("Map")
         if map then
-            for _, item in ipairs(map:GetDescendants()) do
-                if item:IsA("Texture") or item:IsA("Decal") then
-                    pcall(function() item:Destroy() end)
+            pcall(function()
+                for _, item in ipairs(map:GetDescendants()) do
+                    if item:IsA("Texture") or item:IsA("Decal") then
+                        item:Destroy()
+                    end
                 end
-            end
+            end)
         end
     end
     if State.AntiLag then
@@ -2607,14 +2616,14 @@ local function stepAntiLag()
             pcall(function()
                 lighting.GlobalShadows = false
                 lighting.FogEnd = 9e9
-            end)
-            for _, eff in ipairs(lighting:GetChildren()) do
-                if eff:IsA("PostEffect") then
-                    pcall(function() (eff :: any).Enabled = false end)
-                elseif eff:IsA("Atmosphere") then
-                    pcall(function() (eff :: any).Density = 0 end)
+                for _, eff in ipairs(lighting:GetChildren()) do
+                    if eff:IsA("PostEffect") then
+                        (eff :: any).Enabled = false
+                    elseif eff:IsA("Atmosphere") then
+                        (eff :: any).Density = 0
+                    end
                 end
-            end
+            end)
             local terrain = Workspace:FindFirstChildOfClass("Terrain")
             if terrain then
                 pcall(function()
@@ -2627,17 +2636,17 @@ local function stepAntiLag()
             end
             local map = Workspace:FindFirstChild("Map")
             if map then
-                for _, item in ipairs(map:GetDescendants()) do
-                    if item:IsA("BasePart") then
-                        pcall(function()
+                pcall(function()
+                    for _, item in ipairs(map:GetDescendants()) do
+                        if item:IsA("BasePart") then
                             item.CastShadow = false
                             item.Material = Enum.Material.SmoothPlastic
                             item.Reflectance = 0
-                        end)
-                    elseif item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Smoke") or item:IsA("Fire") or item:IsA("Sparkles") then
-                        pcall(function() (item :: any).Enabled = false end)
+                        elseif item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Smoke") or item:IsA("Fire") or item:IsA("Sparkles") then
+                            (item :: any).Enabled = false
+                        end
                     end
-                end
+                end)
             end
         end
     end
@@ -2723,15 +2732,19 @@ local function getMondoTarget(): (CFrame?, boolean)
 
     local now = os.clock()
     if mondoAlivePos then
-        Engine._lastMondoSeenAt = now
-        local secIntoHour = unixNow % 3600
-        local killAtSec = (tonumber(State.MondoKillAtMinutes) or 15) * 60
-        if State.KillMondo and secIntoHour <= killAtSec then
-            return CFrame.new(mondoAlivePos + Vector3.new(0, 14, 10)), false
+        if State.KillMondo then
+            Engine._lastMondoSeenAt = now
+            local secIntoHour = unixNow % 3600
+            local killAtSec = (tonumber(State.MondoKillAtMinutes) or 15) * 60
+            if secIntoHour <= killAtSec then
+                return CFrame.new(mondoAlivePos + Vector3.new(0, 14, 10)), false
+            end
         end
     elseif (Engine._lastMondoSeenAt or 0) > 0 and (now - Engine._lastMondoSeenAt) < 3 then
         Engine._lastMondoSeenAt = 0
-        if State.CollectMondoLoot then
+        local hrp = getRootPart()
+        local mtCF = FIELD_FALLBACKS["Mountain Top Field"]
+        if State.CollectMondoLoot and (not hrp or (hrp.Position - mtCF.Position).Magnitude <= 220) then
             Engine._mondoLootUntil = now + 15
         end
     end
@@ -2755,9 +2768,13 @@ end
 local function isSpawnerReady(spawner: Instance): boolean
     for _, desc in ipairs(spawner:GetDescendants()) do
         if desc:IsA("TextLabel") and desc.Visible then
+            local bb = desc:FindFirstAncestorWhichIsA("BillboardGui")
+            if bb and not bb.Enabled then
+                continue
+            end
             local txt = desc.Text or ""
             local lower = string.lower(txt)
-            if string.match(txt, "%d+:%d+") or string.find(lower, "respawn", 1, true) or string.find(lower, "cooldown", 1, true) then
+            if string.match(txt, "%d+:%d+") or string.match(txt, "^%s*%d+s%s*$") or string.find(lower, "respawn", 1, true) or string.find(lower, "cooldown", 1, true) then
                 return false
             end
         end
@@ -3129,9 +3146,12 @@ local function dispatchMove(targetCFrame: CFrame, forceMode: string?, targetInst
     if Engine._isMoving then
         return
     end
+    Engine._isMoving = true
     task.spawn(function()
-        if Engine._running and not Engine._isRespawning and not Engine._isMoving then
+        if Engine._running and not Engine._isRespawning then
             Engine:MoveTo(targetCFrame, forceMode, targetInst)
+        else
+            Engine._isMoving = false
         end
     end)
 end
@@ -3217,6 +3237,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
         end
         if isFull then
             Engine._converting = true
+            Engine._convertStartedAt = os.clock()
             Engine._lastPollenSample = pollen
             Engine._lastPollenTime = os.clock()
             Engine._lastHiveToggle = 0
@@ -3261,6 +3282,13 @@ local function stepAutoConvert(hrp: BasePart): boolean
 
     local hiveTarget = spawnPos * CFrame.new(0, 4, 0)
     local distToHive = (hrp.Position - hiveTarget.Position).Magnitude
+    local nowConv = os.clock()
+    if Engine._convertStartedAt and (nowConv - Engine._convertStartedAt) >= 45 and not isCurrentlyMakingHoney() then
+        Engine._converting = false
+        Engine._convertRetryAt = nowConv + 10
+        Engine._convertStartedAt = nil
+        return false
+    end
 
     if distToHive > 6 then
         Engine._hiveToggleFired = false
@@ -3359,12 +3387,13 @@ local function stepAutoFarm()
     local field3 = State.Field3
     local rotateInterval = tonumber(State.FieldInterval) or 10
     if State.FarmMultipleFields and rotateInterval > 0 and ((field2 and field2 ~= "None") or (field3 and field3 ~= "None")) then
+        local maxFields = (field2 and field2 ~= "None" and field3 and field3 ~= "None") and 3 or 2
         local now = os.clock()
         if not Engine._fieldRotateAt then
             Engine._fieldRotateAt = now + rotateInterval * 60
             Engine._fieldIndex = 1
         elseif now >= Engine._fieldRotateAt then
-            Engine._fieldIndex = (Engine._fieldIndex or 1) + 1
+            Engine._fieldIndex = ((Engine._fieldIndex or 1) % maxFields) + 1
             Engine._fieldRotateAt = now + rotateInterval * 60
         end
     else
@@ -3401,9 +3430,12 @@ local function stepAutoFarm()
             sproutLootMode = true
         elseif mondoTarget then
             fieldName = "Mountain Top Field"
-            fieldCFrame = mondoTarget
-            fieldSize = Vector3.new(65, 10, 65)
+            fieldCFrame, fieldSize = getFieldData("Mountain Top Field")
             sproutLootMode = mondoLoot
+            if not mondoLoot and (hrp.Position - mondoTarget.Position).Magnitude > 14 then
+                dispatchMove(mondoTarget)
+                return
+            end
         else
             Engine._sproutLootField = nil
             local puffPos = getActivePuffshroomPosition()
@@ -3565,10 +3597,10 @@ local function stepAutoFarm()
         if (hrp.Position - bestParticlePos).Magnitude > 3.5 then
             if (bestParticleKind == "StarShower" or bestParticleKind == "Meteor") and State.FastShowerTween then
                 Engine._fastTweenBoost = true
-                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
+                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Tween")
             elseif bestParticleKind == "Coconut" and State.FastCoconutTween then
                 Engine._fastTweenBoost = true
-                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z))
+                dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Tween")
             else
                 dispatchMove(CFrame.new(bestParticlePos.X, fieldCFrame.Position.Y, bestParticlePos.Z), "Walk")
             end
@@ -3639,15 +3671,21 @@ local SPRINKLER_COUNTS: { [string]: number } = {
 }
 
 local function detectPlayerSprinklerCount(): number
+    local now = os.clock()
+    if Engine._cachedSprinklerCount and (now - (Engine._cachedSprinklerCountAt or 0)) < 1.0 then
+        return Engine._cachedSprinklerCount
+    end
     local gadgets = Workspace:FindFirstChild("Gadgets")
     if gadgets then
         for _, g in ipairs(gadgets:GetChildren()) do
             local owner = g:FindFirstChild("Owner")
-            local isMine = not owner or (owner:IsA("ObjectValue") and owner.Value == LocalPlayer)
+            local isMine = owner and owner:IsA("ObjectValue") and owner.Value == LocalPlayer
             if isMine then
                 local lower = string.lower(g.Name)
                 for key, cnt in pairs(SPRINKLER_COUNTS) do
                     if string.find(lower, key, 1, true) then
+                        Engine._cachedSprinklerCount = cnt
+                        Engine._cachedSprinklerCountAt = now
                         return cnt
                     end
                 end
@@ -3660,11 +3698,13 @@ local function detectPlayerSprinklerCount(): number
         local lower = string.lower(eqSprinkler.Value)
         for key, cnt in pairs(SPRINKLER_COUNTS) do
             if string.find(lower, key, 1, true) then
+                Engine._cachedSprinklerCount = cnt
+                Engine._cachedSprinklerCountAt = now
                 return cnt
             end
         end
     end
-    return 1
+    return Engine._cachedSprinklerCount or 1
 end
 
 local function stepAutoSprinkler()
@@ -3688,10 +3728,12 @@ local function stepAutoSprinkler()
     if flatDist <= math.max(fieldSize.X, fieldSize.Z) * 0.5 + 4 and math.abs(hrp.Position.Y - fieldCF.Position.Y) <= 20 then
         local now = os.clock()
         if Engine._lastSprinklerField ~= currentField then
-            Engine._lastSprinklerField = currentField
-            Engine._sprinklersPlaced = 1
-            Engine._lastSprinklerAt = now
-            firePlayerActive("Sprinkler Builder")
+            if (now - (Engine._lastSprinklerAt or 0)) >= 0.65 then
+                Engine._lastSprinklerField = currentField
+                Engine._sprinklersPlaced = 1
+                Engine._lastSprinklerAt = now
+                firePlayerActive("Sprinkler Builder")
+            end
         else
             local targetCount = detectPlayerSprinklerCount()
             local placed = Engine._sprinklersPlaced or 1
@@ -3753,6 +3795,10 @@ function Engine:Start()
     self._isRespawning = false
     self._converting = false
     self._safeZonesApplied = nil
+    self._lastSprinklerField = nil
+    self._sprinklersPlaced = 0
+    self._lastSprinklerAt = 0
+    self._cannonDisabled = false
 
     local _, _, initialHoney = getCoreStats()
     self._startTime = os.clock()
@@ -3886,6 +3932,11 @@ stopToggle = registerBound("StopEverything", addToggle(HomeSec, "Stop Everything
     State.StopEverything = val == true
     if val then
         NeverEngine:CancelMovement()
+        for _, ctrl in ipairs(FeatureToggles) do
+            pcall(function()
+                ctrl:Set(false, false)
+            end)
+        end
     end
 end, false))
 
@@ -3954,6 +4005,12 @@ local STOP_ON_STOP_EVERYTHING = {
     KillWindy = true,
     KillCommando = true,
     KillCrab = true,
+    KillTunnelBear = true,
+    KillKingBeetle = true,
+    KillMondo = true,
+    CollectMondoLoot = true,
+    PrepareMondo = true,
+    KillAphid = true,
     RunWithoutAutofarm = true,
     AutoClaimBadges = true,
     UsePattern = true,
@@ -5528,7 +5585,7 @@ task.spawn(function()
             end
         end
 
-        if selectedConfig and selectedConfig ~= "" then
+        if selectedConfig and selectedConfig ~= "" and configs[selectedConfig] ~= nil then
             if (os.clock() - lastAutoSaveAt) >= 2 then
                 lastAutoSaveAt = os.clock()
                 configs[selectedConfig] = snapshotState()
