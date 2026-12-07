@@ -10,6 +10,7 @@ local NeverUI = (function()
 
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
+local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local TextService = game:GetService("TextService")
@@ -808,25 +809,80 @@ function NeverUI:CreateWindow(options)
 				local function render()
 					local alpha = 0
 					if maxValue > minValue then
-						alpha = (data._value - minValue) / (maxValue - minValue)
+						alpha = math.clamp((data._value - minValue) / (maxValue - minValue), 0, 1)
 					end
 					fill.Size = UDim2.new(alpha, 0, 1, 0)
 					valueLabel.Text = tostring(data._value)
 				end
 
 				local draggingSlider = false
-				local function updateFromMouse()
-					local ok, mouse = pcall(function()
-						return UserInputService:GetMouseLocation()
+				local activeTouch = nil
+				local savedScrolling = nil
+
+				local function getGuiInsetX()
+					if not screenGui.IgnoreGuiInset or not GuiService then
+						return 0
+					end
+					local ok, topLeftInset = pcall(function()
+						return GuiService:GetGuiInset()
 					end)
-					if not ok or not mouse then return end
-					local abs = frame.AbsolutePosition
-					local size = frame.AbsoluteSize
-					if size.X <= 0 then return end
-					local alpha = math.clamp((mouse.X - abs.X) / size.X, 0, 1)
-					local raw = minValue + alpha * (maxValue - minValue)
-					if step > 0 then
-						raw = math.floor((raw / step) + 0.5) * step
+					if ok and topLeftInset and type(topLeftInset.X) == "number" then
+						return topLeftInset.X
+					end
+					return 0
+				end
+
+				local function setDragging(active, touchInput)
+					if active then
+						if not draggingSlider and column and column.scroll then
+							local okScroll, prev = pcall(function()
+								return column.scroll.ScrollingEnabled
+							end)
+							if okScroll and type(prev) == "boolean" then
+								savedScrolling = prev
+								pcall(function()
+									column.scroll.ScrollingEnabled = false
+								end)
+							end
+						end
+						draggingSlider = true
+						activeTouch = touchInput
+					else
+						draggingSlider = false
+						activeTouch = nil
+						if savedScrolling ~= nil and column and column.scroll then
+							local restore = savedScrolling
+							savedScrolling = nil
+							pcall(function()
+								column.scroll.ScrollingEnabled = restore
+							end)
+						end
+					end
+				end
+
+				local function updateFromPosX(inputPosX)
+					if type(inputPosX) ~= "number" then return end
+					local barAbsPosX = frame.AbsolutePosition.X
+					local barAbsSizeX = math.max(frame.AbsoluteSize.X, 1)
+					local alpha = math.clamp((inputPosX - barAbsPosX) / barAbsSizeX, 0, 1)
+					if alpha >= 0.985 then
+						alpha = 1
+					elseif alpha <= 0.015 then
+						alpha = 0
+					end
+					local raw
+					if alpha == 0 then
+						raw = minValue
+					elseif alpha == 1 then
+						raw = maxValue
+					else
+						raw = minValue + alpha * (maxValue - minValue)
+						if step > 0 then
+							raw = math.floor((raw / step) + 0.5) * step
+							if step % 1 ~= 0 then
+								raw = tonumber(string.format("%.10g", raw)) or raw
+							end
+						end
 					end
 					raw = math.clamp(raw, minValue, maxValue)
 					if raw ~= data._value then
@@ -838,22 +894,85 @@ function NeverUI:CreateWindow(options)
 					end
 				end
 
-				trackBtn.InputBegan:Connect(function(input)
-					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-						draggingSlider = true
-						updateFromMouse()
+				local function updateFromInput(input)
+					if input and input.Position and type(input.Position.X) == "number" then
+						updateFromPosX(input.Position.X + getGuiInsetX())
+						return
 					end
-				end)
+					local ok, mouse = pcall(function()
+						return UserInputService:GetMouseLocation()
+					end)
+					if ok and mouse and type(mouse.X) == "number" then
+						updateFromPosX(mouse.X)
+					end
+				end
+
+				local function isTrackedTouch(input)
+					return input and input.UserInputType == Enum.UserInputType.Touch and (activeTouch == nil or input == activeTouch)
+				end
+
+				track(trackBtn.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 then
+						setDragging(true, nil)
+						updateFromInput(input)
+					elseif input.UserInputType == Enum.UserInputType.Touch then
+						setDragging(true, input)
+						updateFromInput(input)
+					end
+				end))
 				track(UserInputService.InputChanged:Connect(function(input)
-					if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-						updateFromMouse()
+					if not draggingSlider then return end
+					if (input.UserInputType == Enum.UserInputType.MouseMovement and activeTouch == nil) or isTrackedTouch(input) then
+						updateFromInput(input)
 					end
 				end))
 				track(UserInputService.InputEnded:Connect(function(input)
-					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-						draggingSlider = false
+					if not draggingSlider then return end
+					if (input.UserInputType == Enum.UserInputType.MouseButton1 and activeTouch == nil) or isTrackedTouch(input) then
+						if input.UserInputState ~= Enum.UserInputState.Cancel then
+							updateFromInput(input)
+						end
+						setDragging(false)
 					end
 				end))
+				pcall(function()
+					local touchMovedSig = UserInputService.TouchMoved
+					if touchMovedSig then
+						track(touchMovedSig:Connect(function(touch)
+							if draggingSlider and (activeTouch == nil or touch == activeTouch) then
+								updateFromInput(touch)
+							end
+						end))
+					end
+					local touchPanSig = UserInputService.TouchPan
+					if touchPanSig then
+						track(touchPanSig:Connect(function(touchPositions, _, _, state)
+							if not draggingSlider or activeTouch == nil then return end
+							if state ~= Enum.UserInputState.Cancel and type(touchPositions) == "table" and #touchPositions == 1 and touchPositions[1] and type(touchPositions[1].X) == "number" then
+								updateFromPosX(touchPositions[1].X + getGuiInsetX())
+							end
+						end))
+					end
+					local touchEndedSig = UserInputService.TouchEnded
+					if touchEndedSig then
+						track(touchEndedSig:Connect(function(touch)
+							if draggingSlider and (activeTouch == nil or touch == activeTouch) then
+								if touch and touch.UserInputState ~= Enum.UserInputState.Cancel then
+									updateFromInput(touch)
+								end
+								setDragging(false)
+							end
+						end))
+					end
+					local focusSig = UserInputService.WindowFocusReleased
+					if focusSig then
+						track(focusSig:Connect(function()
+							if draggingSlider then
+								setDragging(false)
+							end
+						end))
+					end
+				end)
 
 				render()
 				function data:Set(newValue, silent)
@@ -886,14 +1005,30 @@ function NeverUI:CreateWindow(options)
 				local isOpen = false
 				local multi = cfg.Multi == true
 				local buildOptions
-				local selectedSet = {}
-				if multi then
-					local initial = cfg.Selected
-					if initial == nil and cfg.SelectAll then
-						initial = options
+				local selectedMap = {}
+				local function applySelectionTable(tbl)
+					for k in pairs(selectedMap) do
+						selectedMap[k] = nil
 					end
-					for _, option in ipairs(initial or {}) do
-						selectedSet[option] = true
+					if type(tbl) == "table" then
+						for k, v in pairs(tbl) do
+							if type(k) == "number" and v ~= nil and v ~= false then
+								selectedMap[v] = true
+							elseif type(k) ~= "number" and v == true then
+								selectedMap[k] = true
+							end
+						end
+					end
+				end
+				if multi then
+					if cfg.Selected ~= nil then
+						applySelectionTable(cfg.Selected)
+					elseif type(cfg.Default) == "table" and next(cfg.Default) ~= nil then
+						applySelectionTable(cfg.Default)
+					elseif cfg.SelectAll then
+						for _, option in ipairs(options) do
+							selectedMap[option] = true
+						end
 					end
 				end
 
@@ -985,7 +1120,7 @@ function NeverUI:CreateWindow(options)
 				local function selectedList()
 					local list = {}
 					for _, option in ipairs(data._options) do
-						if selectedSet[option] then
+						if selectedMap[option] then
 							table.insert(list, option)
 						end
 					end
@@ -994,7 +1129,7 @@ function NeverUI:CreateWindow(options)
 
 				local function choose(option)
 					if multi then
-						selectedSet[option] = not selectedSet[option] or nil
+						selectedMap[option] = not selectedMap[option] or nil
 						buildOptions()
 						if type(cfg.Callback) == "function" then
 							pcall(cfg.Callback, selectedList())
@@ -1023,7 +1158,7 @@ function NeverUI:CreateWindow(options)
 					optionButtons = {}
 					for index, option in ipairs(data._options) do
 						local hasIcon = icons and icons[option]
-						local checked = multi and selectedSet[option]
+						local checked = multi and selectedMap[option]
 						local prefix
 						if hasIcon then
 							prefix = checked and "✓      " or "       "
@@ -1069,7 +1204,9 @@ function NeverUI:CreateWindow(options)
 						table.insert(optionButtons, optionButton)
 					end
 					listHeight = math.min(#data._options * 20, 200)
-					if not isOpen then
+					if isOpen then
+						frame.Size = UDim2.new(0, frameWidth, 0, 24 + listHeight)
+					else
 						frame.Size = UDim2.new(0, frameWidth, 0, 20)
 					end
 				end
@@ -1078,16 +1215,7 @@ function NeverUI:CreateWindow(options)
 
 				function data:Set(option, silent)
 					if multi then
-						selectedSet = {}
-						if type(option) == "table" then
-							for k, v in pairs(option) do
-								if type(k) == "number" and type(v) == "string" then
-									selectedSet[v] = true
-								elseif type(k) == "string" and v == true then
-									selectedSet[k] = true
-								end
-							end
-						end
+						applySelectionTable(option)
 						buildOptions()
 						if not silent and type(cfg.Callback) == "function" then
 							pcall(cfg.Callback, selectedList())
@@ -1110,8 +1238,17 @@ function NeverUI:CreateWindow(options)
 					return data._value
 				end
 				function data:Refresh(newOptions, default)
+					local prevCount = #data._options
 					data._options = newOptions or {}
-					if default ~= nil then
+					if multi then
+						if type(default) == "table" then
+							applySelectionTable(default)
+						elseif cfg.SelectAll and prevCount == 0 then
+							for _, option in ipairs(data._options) do
+								selectedMap[option] = true
+							end
+						end
+					elseif default ~= nil then
 						value = default
 						data._value = default
 						button.Text = displayText()
@@ -1239,6 +1376,7 @@ local State = {
     CollectTokens = true,
     PrioritizeTokenLinks = true,
     CollectStickers = true,
+    IgnoreTreats = false,
 
     -- Particle Farming
     FarmBubbles = false,
@@ -1252,6 +1390,7 @@ local State = {
     -- Hive & Conversion
     AutoConvert = false,
     ConvertBalloons = false,
+    ConvertBalloonAt = 100,
     StandInPrecise = false,
 
     -- Hazard Avoidance
@@ -1277,6 +1416,13 @@ local State = {
     KillMantis = false,
     KillScorpion = false,
     KillWerewolf = false,
+    ViciousMinLevel = 1,
+    ViciousMaxLevel = 12,
+    GiftedViciousOnly = false,
+    WindyMinLevel = 1,
+    WindyMaxLevel = 25,
+    CrabKillMethod = "Walk",
+    CommandoKillMethod = "Walk",
 
     -- World Objectives
     FarmSprouts = false,
@@ -1291,7 +1437,9 @@ local State = {
     PuffMaxLevel = 15,
     PuffMinTime = 30,
     PuffMinRarity = "Common",
+    PuffPriorityFields = {},
     AutoGuidingStar = false,
+    GuidingStarAllowedFields = {},
     FollowPlayerName = "None",
     FaceCenter = false,
     FaceBubbles = false,
@@ -1315,6 +1463,18 @@ local State = {
     FlyEnabled = false,
     FlySpeed = 70,
     SafeZones = true,
+
+    -- Masks & Cosmetics
+    AutoHoneyMask = false,
+    AutoDiamondMask = false,
+    AutoDemonMask = false,
+
+    -- Automation Extras
+    AutoGiftedBasic = false,
+    AutoStickerStacker = false,
+    AutoDeleteStickers = false,
+    GatherInterrupt = true,
+    UsePortals = false,
 }
 
 -- Constants
@@ -1329,6 +1489,17 @@ local WIND_AVOID_RADIUS = 22
 local DIG_INTERVAL = 0.12
 local WANDER_INTERVAL = 1.5
 local HIVE_TOGGLE_COOLDOWN = 2.5
+local PRECISE_SWEEP_COOLDOWN = 2.0
+local PUFF_PRIORITY_THROTTLE = 0.75
+local MASK_INTERVAL = 10
+local MASK_RETRY_COOLDOWN = 15
+
+-- Tokens worth crossing a field for; boosted unless PrioritizeTokens is explicitly off
+local PRIORITY_TOKEN_BOOSTS: { [string]: number } = {
+    ["Bear Morph"] = 900,
+    ["Beemas Cheer"] = 850,
+    ["Festive Blessing"] = 800,
+}
 
 local FIELD_BEE_REQ: { [string]: number } = {
     ["Sunflower Field"] = 0,
@@ -1455,6 +1626,15 @@ local Engine = {
     _lastAntiLagHeavyAt = 0,
     _lastEquipAt = 0,
     _spawnerVisitedAt = {} :: { [Instance]: number },
+    _preciseVisited = {} :: { [string]: number },
+    _preciseLastPos = nil :: Vector3?,
+    _maskRetryAt = 0,
+    _maskEquippedAt = {} :: { [string]: number },
+    _puffTargetPos = nil :: Vector3?,
+    _puffTargetAt = 0,
+    _lastPortalAt = 0,
+    _lastGiftedBasicAt = 0,
+    _lastStickerAt = 0,
 }
 
 function Engine:SetState(newState: { [string]: any })
@@ -1901,12 +2081,14 @@ end
 type ParticleScanResult = {
     hazards: { { pos: Vector3, radius: number } },
     targets: { { pos: Vector3, priority: number, kind: string } },
+    precise: { Vector3 },
 }
 
 local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): ParticleScanResult
     local result: ParticleScanResult = {
         hazards = {},
         targets = {},
+        precise = {},
     }
 
     local now = os.clock()
@@ -1959,11 +2141,8 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 end
             elseif name == "Crosshair" and inFieldBounds then
                 if State.FarmPrecise or State.StandInPrecise then
-                    local pollen, capacity = getCoreStats()
-                    local pct = if capacity > 0 then (pollen / capacity) * 100 else 0
-                    local standAt = tonumber(State.StandInPreciseAt) or 75
-                    local prio = if State.StandInPrecise and pct >= standAt then 950 else 720
-                    table.insert(result.targets, { pos = pos, priority = prio, kind = "Precise" })
+                    -- collected separately so the farm step can sweep every mark
+                    table.insert(result.precise, pos)
                 end
             elseif name == "AreaRing" and inFieldBounds then
                 if State.FarmMarks then
@@ -2135,7 +2314,15 @@ local function getBestToken(
                         score += 1000
                     end
                     local tokenLabel = tostring(child:GetAttribute("TokenName") or child:GetAttribute("Name") or "")
+                    local labelLower = string.lower(tokenLabel)
+                    if State.IgnoreTreats and (string.find(labelLower, "treat", 1, true) or string.find(string.lower(child.Name), "treat", 1, true)) then
+                        continue
+                    end
                     if tokenLabel ~= "" then
+                        local priorityBoost = PRIORITY_TOKEN_BOOSTS[tokenLabel]
+                        if priorityBoost and State.PrioritizeTokens ~= false then
+                            score += priorityBoost
+                        end
                         if isInSelectedList(State.PriorityTokens, tokenLabel) and type(State.PriorityTokens) == "table" and #State.PriorityTokens > 0 then
                             score += 650
                         end
@@ -2312,6 +2499,12 @@ local function getActivePuffshroomPosition(): Vector3?
     local maxLevel = tonumber(State.PuffMaxLevel) or 30
     local minRank = PUFF_RARITY_RANK[tostring(State.PuffMinRarity or "Common")] or 1
 
+    -- small throttle: keep the current pick briefly so priority fields do not thrash
+    local now = os.clock()
+    if Engine._puffTargetPos and (now - (Engine._puffTargetAt or 0)) < PUFF_PRIORITY_THROTTLE then
+        return Engine._puffTargetPos
+    end
+
     local bestPos: Vector3? = nil
     local bestScore = -math.huge
 
@@ -2341,7 +2534,8 @@ local function getActivePuffshroomPosition(): Vector3?
             local puffField = getNearestFieldName(pos)
             if level >= minLevel and level <= maxLevel and rank >= minRank and (not puffField or isInSelectedList(State.PuffAllowedFields, puffField)) then
                 local score = rank * 100 + (State.PuffHighLevelPriority and level * 10 or -level)
-                if puffField and State.PuffPriorityFields == puffField then
+                local priorityFields = State.PuffPriorityFields
+                if puffField and type(priorityFields) == "table" and #priorityFields > 0 and isInSelectedList(priorityFields, puffField) then
                     score += 500
                 end
                 if score > bestScore then
@@ -2351,6 +2545,8 @@ local function getActivePuffshroomPosition(): Vector3?
             end
         end
     end
+    Engine._puffTargetPos = bestPos
+    Engine._puffTargetAt = now
     return bestPos
 end
 
@@ -2376,7 +2572,9 @@ local function getGuidingStarField(): string?
                             nearestField = fieldName
                         end
                     end
-                    if nearestField and nearestDist < 120 and isInSelectedList(State.GuidingAllowedFields, nearestField) then
+                    if nearestField and nearestDist < 120
+                        and isInSelectedList(State.GuidingAllowedFields, nearestField)
+                        and isInSelectedList(State.GuidingStarAllowedFields, nearestField) then
                         return nearestField
                     end
                 end
@@ -2499,6 +2697,172 @@ local function stepBadges()
         pcall(function()
             badgeEvent:FireServer("Collect", badgeName)
         end)
+    end
+end
+
+-- Mask Equipping (no shop UI, remote only)
+local function getEventsFolder(): Instance?
+    return ReplicatedStorage:FindFirstChild("Events")
+end
+
+-- Remote calls run in their own thread so a yielding InvokeServer cannot stall Heartbeat
+local function callEvent(event: Instance, method: string, ...: any)
+    local args = table.pack(...)
+    task.spawn(function()
+        pcall(function()
+            (event :: any)[method](event, table.unpack(args, 1, args.n))
+        end)
+    end)
+end
+
+local function equipAccessory(accessoryName: string): boolean
+    local events = getEventsFolder()
+    local packageEvent = events and events:FindFirstChild("ItemPackageEvent")
+    if not packageEvent or not packageEvent:IsA("RemoteFunction") then
+        return false
+    end
+    callEvent(packageEvent, "InvokeServer", "Equip", { Category = "Accessory", Type = accessoryName })
+    return true
+end
+
+local lastMaskAttempt = 0
+local function stepAutoMask()
+    if not (State.AutoHoneyMask or State.AutoDiamondMask or State.AutoDemonMask) then
+        return
+    end
+    local now = os.clock()
+    if now - lastMaskAttempt < MASK_INTERVAL then
+        return
+    end
+    if (Engine._maskRetryAt or 0) > now then
+        return
+    end
+    lastMaskAttempt = now
+
+    local wanted = "Honey Mask"
+    if State.AutoDemonMask then
+        wanted = "Demon Mask"
+    elseif State.AutoDiamondMask then
+        wanted = "Diamond Mask"
+    end
+
+    local equippedAt = Engine._maskEquippedAt[wanted]
+    if equippedAt and (now - equippedAt) < 120 then
+        return
+    end
+
+    if equipAccessory(wanted) then
+        Engine._maskEquippedAt[wanted] = now
+        return
+    end
+
+    -- keep a mask on while the wanted one is unavailable; retry later
+    if wanted ~= "Honey Mask" and equipAccessory("Honey Mask") then
+        Engine._maskEquippedAt["Honey Mask"] = now
+    end
+    Engine._maskRetryAt = now + MASK_RETRY_COOLDOWN
+end
+
+-- Gifted Basic Bee hatch loop
+local function hasGiftedBasicBee(): boolean
+    local honeycombs = Workspace:FindFirstChild("Honeycombs")
+    if not honeycombs or not LocalPlayer then
+        return false
+    end
+    for _, hive in ipairs(honeycombs:GetChildren()) do
+        local owner = hive:FindFirstChild("Owner")
+        if owner and owner:IsA("ObjectValue") and owner.Value == LocalPlayer then
+            local cells = hive:FindFirstChild("Cells")
+            if cells then
+                for _, cell in ipairs(cells:GetChildren()) do
+                    local cellType = cell:FindFirstChild("CellType")
+                    if cellType and cellType:IsA("StringValue") then
+                        local lower = string.lower(cellType.Value)
+                        local gifted = cell:GetAttribute("Gifted")
+                        if string.find(lower, "basic", 1, true) and (gifted == true or string.find(lower, "gifted", 1, true)) then
+                            return true
+                        end
+                    end
+                end
+            end
+            return false
+        end
+    end
+    return false
+end
+
+local function stepAutoGiftedBasic()
+    if not State.AutoGiftedBasic then
+        return
+    end
+    local now = os.clock()
+    if now - Engine._lastGiftedBasicAt < 10 then
+        return
+    end
+    Engine._lastGiftedBasicAt = now
+    if hasGiftedBasicBee() then
+        return
+    end
+    local events = getEventsFolder()
+    local eggEvent = events and events:FindFirstChild("EggEvent")
+    if not eggEvent then
+        return
+    end
+    if eggEvent:IsA("RemoteFunction") then
+        callEvent(eggEvent, "InvokeServer", "Basic Egg", "Royal Jelly")
+    elseif eggEvent:IsA("RemoteEvent") then
+        callEvent(eggEvent, "FireServer", "Basic Egg", "Royal Jelly")
+    end
+end
+
+-- Sticker Stacker / sticker cleanup
+local function getStickerEvent(): Instance?
+    local events = getEventsFolder()
+    return events and events:FindFirstChild("StickerEvent")
+end
+
+local function fireStickerAction(action: string, ...: any)
+    local stickerEvent = getStickerEvent()
+    if not stickerEvent then
+        return
+    end
+    if stickerEvent:IsA("RemoteFunction") then
+        callEvent(stickerEvent, "InvokeServer", action, ...)
+    elseif stickerEvent:IsA("RemoteEvent") then
+        callEvent(stickerEvent, "FireServer", action, ...)
+    end
+end
+
+local function stepStickers()
+    if not (State.AutoStickerStacker or State.AutoDeleteStickers) then
+        return
+    end
+    local now = os.clock()
+    if now - Engine._lastStickerAt < 6 then
+        return
+    end
+    Engine._lastStickerAt = now
+
+    if State.AutoStickerStacker then
+        fireStickerAction("Stack")
+    end
+
+    if State.AutoDeleteStickers and LocalPlayer then
+        local fired = 0
+        for _, child in ipairs(LocalPlayer:GetChildren()) do
+            if fired >= 20 then
+                break
+            end
+            if string.find(string.lower(child.Name), "sticker", 1, true) then
+                for _, sticker in ipairs(child:GetChildren()) do
+                    if fired >= 20 then
+                        break
+                    end
+                    fired += 1
+                    fireStickerAction("Delete", sticker.Name)
+                end
+            end
+        end
     end
 end
 
@@ -2782,13 +3146,105 @@ local function isSpawnerReady(spawner: Instance): boolean
     return true
 end
 
-local function getTargetMonsterOffset(): CFrame?
+local function getMonsterLevel(mob: Instance): number?
+    local okAttr, lvl = pcall(function()
+        return mob:GetAttribute("Level") or mob:GetAttribute("Lvl") or mob:GetAttribute("BeeLevel")
+    end)
+    if okAttr and type(lvl) == "number" then
+        return lvl
+    end
+    local nameLower = string.lower(mob.Name)
+    local nameLevel = string.match(nameLower, "lv%.?%s*(%d+)") or string.match(nameLower, "level%s*(%d+)")
+    if nameLevel then
+        return tonumber(nameLevel)
+    end
+    for _, desc in ipairs(mob:GetDescendants()) do
+        if desc:IsA("TextLabel") and desc.Text ~= "" then
+            local found = string.match(string.lower(desc.Text), "lv%.?%s*(%d+)")
+            if found then
+                return tonumber(found)
+            end
+        end
+    end
+    return nil
+end
+
+local function isMonsterGifted(mob: Instance): boolean
+    local okAttr, gifted = pcall(function()
+        return mob:GetAttribute("Gifted")
+    end)
+    if okAttr and gifted == true then
+        return true
+    end
+    if string.find(string.lower(mob.Name), "gifted", 1, true) then
+        return true
+    end
+    for _, desc in ipairs(mob:GetDescendants()) do
+        if desc:IsA("TextLabel") and string.find(string.lower(desc.Text), "gifted", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+type MonsterCheck = {
+    enabled: boolean,
+    keyword: string,
+    spawnerKey: string,
+    offset: Vector3,
+    minLevel: number?,
+    maxLevel: number?,
+    giftedOnly: boolean?,
+    methodKey: string?,
+}
+
+local function isMonsterAllowed(cfg: MonsterCheck, mob: Instance): boolean
+    if cfg.minLevel or cfg.maxLevel then
+        local level = getMonsterLevel(mob)
+        if level then
+            if cfg.minLevel and level < cfg.minLevel then
+                return false
+            end
+            if cfg.maxLevel and level > cfg.maxLevel then
+                return false
+            end
+        end
+    end
+    if cfg.giftedOnly and not isMonsterGifted(mob) then
+        return false
+    end
+    return true
+end
+
+local function getKillMethod(cfg: MonsterCheck): string?
+    if not cfg.methodKey then
+        return nil
+    end
+    return if tostring(State[cfg.methodKey] or "Walk") == "Tween" then "Tween" else "Walk"
+end
+
+local function getTargetMonsterOffset(): (CFrame?, string?)
     local monsters = Workspace:FindFirstChild("Monsters")
-    local checks: { { enabled: boolean, keyword: string, spawnerKey: string, offset: Vector3 } } = {
-        { enabled = State.KillVicious, keyword = "vicious", spawnerKey = "", offset = Vector3.new(0, 14, 10) },
-        { enabled = State.KillWindy, keyword = "windy", spawnerKey = "", offset = Vector3.new(0, 12, 12) },
-        { enabled = State.KillCommando, keyword = "commando", spawnerKey = "commando", offset = Vector3.new(0, 10, 12) },
-        { enabled = State.KillCrab, keyword = "coconut crab", spawnerKey = "coconutcrab", offset = Vector3.new(0, 18, 16) },
+    local checks: { MonsterCheck } = {
+        {
+            enabled = State.KillVicious,
+            keyword = "vicious",
+            spawnerKey = "",
+            offset = Vector3.new(0, 14, 10),
+            minLevel = tonumber(State.ViciousMinLevel) or 1,
+            maxLevel = tonumber(State.ViciousMaxLevel) or 12,
+            giftedOnly = State.GiftedViciousOnly == true,
+        },
+        {
+            enabled = State.KillWindy,
+            keyword = "windy",
+            spawnerKey = "",
+            offset = Vector3.new(0, 12, 12),
+            minLevel = tonumber(State.WindyMinLevel) or 1,
+            maxLevel = tonumber(State.WindyMaxLevel) or 25,
+        },
+        { enabled = State.KillCommando, keyword = "commando", spawnerKey = "commando", offset = Vector3.new(0, 10, 12), methodKey = "CommandoKillMethod" },
+        { enabled = State.KillCrab, keyword = "coconut crab", spawnerKey = "coconutcrab", offset = Vector3.new(0, 18, 16), methodKey = "CrabKillMethod" },
         { enabled = State.KillTunnelBear, keyword = "tunnel bear", spawnerKey = "tunnelbear", offset = Vector3.new(0, 12, 14) },
         { enabled = State.KillKingBeetle, keyword = "king beetle", spawnerKey = "king beetle", offset = Vector3.new(0, 10, 12) },
         { enabled = State.KillAphid, keyword = "aphid", spawnerKey = "", offset = Vector3.new(0, 8, 6) },
@@ -2808,8 +3264,8 @@ local function getTargetMonsterOffset(): CFrame?
                         local mobHum = mob:FindFirstChildOfClass("Humanoid")
                         if not mobHum or mobHum.Health > 0 then
                             local mobPos = getInstancePosition(mob)
-                            if mobPos then
-                                return CFrame.new(mobPos + cfg.offset)
+                            if mobPos and isMonsterAllowed(cfg, mob) then
+                                return CFrame.new(mobPos + cfg.offset), getKillMethod(cfg)
                             end
                         end
                     end
@@ -2830,7 +3286,7 @@ local function getTargetMonsterOffset(): CFrame?
                             local spPos = getInstancePosition(spawner)
                             if spPos then
                                 Engine._spawnerVisitedAt[spawner] = now
-                                return CFrame.new(spPos + Vector3.new(0, 3, 0))
+                                return CFrame.new(spPos + Vector3.new(0, 3, 0)), getKillMethod(cfg)
                             end
                         end
                     end
@@ -2839,7 +3295,7 @@ local function getTargetMonsterOffset(): CFrame?
         end
     end
 
-    return nil
+    return nil, nil
 end
 
 local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
@@ -3216,13 +3672,25 @@ local function stepAutoConvert(hrp: BasePart): boolean
         end
     end
 
-    if not State.AutoConvert then
+    if not State.AutoConvert and not State.ConvertBalloons then
         Engine._converting = false
         return false
     end
 
     local percent = math.clamp(tonumber(State.ConvertHoneyAt) or 100, 1, 100)
     local isFull = capacity > 0 and pollen >= (capacity * math.min(percent / 100, 0.995))
+
+    local _, _, hiveSpawn = findPlayerHive()
+    local balloonActive = State.ConvertBalloons and hiveSpawn ~= nil and hasActiveHiveBalloon(hiveSpawn.Position)
+    local balloonAt = math.clamp(tonumber(State.ConvertBalloonAt) or 100, 1, 100)
+    local balloonConvert = balloonActive and (bagPct >= balloonAt or isFull)
+    local balloonInProgress = balloonActive and Engine._converting
+
+    -- Balloons convert on their own even with AutoConvert off, and finish what they started
+    if not State.AutoConvert and not balloonConvert and not balloonInProgress then
+        Engine._converting = false
+        return false
+    end
 
     if not Engine._converting then
         if Engine._convertRetryAt and os.clock() < Engine._convertRetryAt then
@@ -3235,7 +3703,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
                 return false
             end
         end
-        if isFull then
+        if isFull or balloonConvert then
             Engine._converting = true
             Engine._convertStartedAt = os.clock()
             Engine._lastPollenSample = pollen
@@ -3245,7 +3713,6 @@ local function stepAutoConvert(hrp: BasePart): boolean
             Engine._convertWaitUntil = nil
             Engine:CancelMovement()
             if State.ResetWhenConverting then
-                local _, _, hiveSpawn = findPlayerHive()
                 if hiveSpawn and (hrp.Position - hiveSpawn.Position).Magnitude > 25 then
                     local hum = getHumanoid()
                     if hum then
@@ -3259,14 +3726,13 @@ local function stepAutoConvert(hrp: BasePart): boolean
         end
     end
 
-    local _, _, spawnPos = findPlayerHive()
+    local spawnPos = hiveSpawn
     if not spawnPos then
         Engine._converting = false
         return false
     end
 
-    local balloonPending = State.ConvertBalloons and hasActiveHiveBalloon(spawnPos.Position)
-    if pollen <= 0 and not balloonPending then
+    if pollen <= 0 and not balloonActive then
         if State.WaitBeforeConverting then
             if not Engine._convertWaitUntil then
                 Engine._convertWaitUntil = os.clock() + (tonumber(State.ConvertWaitTime) or 15)
@@ -3353,6 +3819,153 @@ local function getNextPatternPoint(fieldCFrame: CFrame, fieldSize: Vector3): Vec
         fieldCFrame.Position.Y,
         fieldCFrame.Position.Z + pt[2] * halfZ
     )
+end
+
+-- Precise Crosshair Sweep: visit every mark, then hold the last one
+local function preciseKey(pos: Vector3): string
+    return string.format("%d:%d", math.floor(pos.X / 2), math.floor(pos.Z / 2))
+end
+
+local function stepPrecise(hrp: BasePart, scan: ParticleScanResult): boolean
+    if not (State.FarmPrecise or State.StandInPrecise) then
+        return false
+    end
+    local marks = scan.precise
+    if #marks == 0 then
+        table.clear(Engine._preciseVisited)
+        return false
+    end
+
+    local now = os.clock()
+    local visited = Engine._preciseVisited
+    for key, at in pairs(visited) do
+        if now - at > 20 then
+            visited[key] = nil
+        end
+    end
+
+    local pollen, capacity = getCoreStats()
+    local pct = if capacity > 0 then (pollen / capacity) * 100 else 0
+    local standAt = tonumber(State.StandInPreciseAt) or 75
+    local wantStand = State.StandInPrecise and pct >= standAt
+
+    if wantStand then
+        -- collect every unvisited mark first, nearest one at a time
+        local nextPos: Vector3? = nil
+        local bestDist = math.huge
+        for _, pos in ipairs(marks) do
+            if not visited[preciseKey(pos)] then
+                local d = (pos - hrp.Position).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    nextPos = pos
+                end
+            end
+        end
+        if nextPos then
+            visited[preciseKey(nextPos)] = now
+            Engine._preciseLastPos = nextPos
+            if bestDist > 2.5 then
+                dispatchMove(CFrame.new(nextPos.X, hrp.Position.Y, nextPos.Z), "Walk")
+                return true
+            end
+        end
+        local standPos = Engine._preciseLastPos
+        if standPos then
+            local flatDist = Vector3.new(hrp.Position.X - standPos.X, 0, hrp.Position.Z - standPos.Z).Magnitude
+            if flatDist > 1.5 then
+                dispatchMove(CFrame.new(standPos.X, hrp.Position.Y, standPos.Z), "Walk")
+                return true
+            end
+            -- hold the last mark instead of wandering off it
+            return true
+        end
+        return false
+    end
+
+    -- StandInPrecise off: touch each mark once, never idle waiting for it to vanish
+    local target: Vector3? = nil
+    local bestDist = math.huge
+    for _, pos in ipairs(marks) do
+        local key = preciseKey(pos)
+        local seenAt = visited[key]
+        if not seenAt or now - seenAt >= PRECISE_SWEEP_COOLDOWN then
+            local d = (pos - hrp.Position).Magnitude
+            if d < bestDist then
+                bestDist = d
+                target = pos
+            end
+        end
+    end
+    if not target then
+        return false
+    end
+    visited[preciseKey(target)] = now
+    if bestDist > 2.5 then
+        dispatchMove(CFrame.new(target.X, hrp.Position.Y, target.Z), "Walk")
+        return true
+    end
+    return false
+end
+
+-- Portal Shortcut for long field trips
+local PORTAL_CONTAINERS = { "Happenings", "Map", "Toys" }
+
+local function getNearestPortal(destPos: Vector3, fromPos: Vector3): (Vector3?, Instance?)
+    local bestPos: Vector3? = nil
+    local bestInst: Instance? = nil
+    local bestDist = math.huge
+    local directDist = (fromPos - destPos).Magnitude
+
+    local function consider(inst: Instance)
+        local pos = getInstancePosition(inst)
+        if not pos then
+            return
+        end
+        local toPortal = (pos - fromPos).Magnitude
+        local remaining = (destPos - pos).Magnitude
+        if toPortal <= 140 and remaining < directDist and toPortal < bestDist then
+            bestDist = toPortal
+            bestPos = pos
+            bestInst = inst
+        end
+    end
+
+    for _, child in ipairs(Workspace:GetChildren()) do
+        if string.find(string.lower(child.Name), "portal", 1, true) then
+            consider(child)
+        end
+    end
+    for _, containerName in ipairs(PORTAL_CONTAINERS) do
+        local container = Workspace:FindFirstChild(containerName)
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if string.find(string.lower(child.Name), "portal", 1, true) then
+                    consider(child)
+                end
+            end
+        end
+    end
+
+    return bestPos, bestInst
+end
+
+local function usePortal(portalInst: Instance): boolean
+    local prompt = portalInst:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if not prompt then
+        return false
+    end
+    local ok = pcall(function()
+        prompt:InputHoldBegin()
+    end)
+    if ok then
+        task.delay(0.4, function()
+            pcall(function()
+                prompt:InputHoldEnd()
+            end)
+        end)
+    end
+    return ok
 end
 
 -- Auto-Farm Step (non-blocking dispatch from Heartbeat)
@@ -3468,11 +4081,11 @@ local function stepAutoFarm()
 
     -- 2. Monster Combat Priority (paused during active sprout/mondo loot collection)
     if not sproutLootMode then
-        local monsterTarget = getTargetMonsterOffset()
+        local monsterTarget, monsterMethod = getTargetMonsterOffset()
         if monsterTarget then
             if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
                 if (hrp.Position - monsterTarget.Position).Magnitude > 6 then
-                    dispatchMove(monsterTarget)
+                    dispatchMove(monsterTarget, monsterMethod)
                 end
                 return
             end
@@ -3509,6 +4122,22 @@ local function stepAutoFarm()
     local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5
 
     if horizontalDistToField > fieldRadius + 5 or verticalDistToField > 24 then
+        if State.UsePortals and horizontalDistToField > 180 and (os.clock() - (Engine._lastPortalAt or 0) >= 25) then
+            local portalPos, portalInst = getNearestPortal(fieldCFrame.Position, hrp.Position)
+            if portalPos and portalInst then
+                Engine._lastPortalAt = os.clock()
+                Engine._isMoving = true
+                task.spawn(function()
+                    local okMove = Engine:MoveTo(CFrame.new(portalPos + Vector3.new(0, 3, 0)))
+                    if okMove and Engine._running and not Engine._isRespawning then
+                        usePortal(portalInst)
+                        task.wait(1.2)
+                    end
+                    Engine._isMoving = false
+                end)
+                return
+            end
+        end
         if State.UseRedCannon and not Engine._cannonDisabled and horizontalDistToField > 180 and (os.clock() - (Engine._lastCannonAt or 0) >= 6) then
             local toys = Workspace:FindFirstChild("Toys")
             local cannon = toys and toys:FindFirstChild("Red Cannon")
@@ -3556,6 +4185,11 @@ local function stepAutoFarm()
             end
         end
         dispatchMove(fieldCFrame)
+        return
+    end
+
+    -- 5b. Precise Crosshair sweep (walk every mark, then hold the last one)
+    if stepPrecise(hrp, particleScan) then
         return
     end
 
@@ -3767,6 +4401,10 @@ local TOY_TOGGLES = {
 }
 
 local function stepToys()
+    -- GatherInterrupt off means toys wait for a quiet moment instead of cutting the gather
+    if not State.GatherInterrupt and (Engine._isMoving or Engine._converting) then
+        return
+    end
     local now = os.clock()
     if now - lastToyAttempt < 30 then
         return
@@ -3843,6 +4481,9 @@ function Engine:Start()
         stepAutoSprinkler()
         stepAutoPlantSprout()
         stepBadges()
+        stepAutoMask()
+        stepAutoGiftedBasic()
+        stepStickers()
         stepToys()
         triggerAutoDig()
         stepAutoFarm()
@@ -4021,6 +4662,8 @@ HomeSec:AddSpacer(20)
 local HoneyLabel = HomeSec:AddLabel("Session Honey: 0")
 local HphLabel = HomeSec:AddLabel("Honey per Hour: 0")
 
+local setShowConsole
+local showConsoleToggle
 local stopToggle
 stopToggle = registerBound("StopEverything", addToggle(HomeSec, "Stop Everything", false, function(val)
     State.StopEverything = val == true
@@ -4033,6 +4676,80 @@ stopToggle = registerBound("StopEverything", addToggle(HomeSec, "Stop Everything
         end
     end
 end, false))
+
+HomeSec:AddButton({
+    Title = "Open Console",
+    Callback = function()
+        if setShowConsole then
+            setShowConsole(true)
+        end
+        if showConsoleToggle then
+            pcall(function()
+                showConsoleToggle:Set(true, true)
+            end)
+        end
+    end,
+})
+
+HomeSec:AddButton({
+    Title = "Serverhop (Small Server)",
+    Callback = function()
+        task.spawn(function()
+            local httpService = game:GetService("HttpService")
+            local teleportService = game:GetService("TeleportService")
+            local url = string.format(
+                "https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=Asc&limit=100",
+                tostring(game.PlaceId)
+            )
+            local okFetch, raw = pcall(function()
+                return game:HttpGet(url)
+            end)
+            if not okFetch or type(raw) ~= "string" then
+                local reqFn = (type(request) == "function" and request)
+                    or (type(http_request) == "function" and http_request)
+                    or (syn and type(syn.request) == "function" and syn.request)
+                if reqFn then
+                    local okReq, res = pcall(reqFn, { Url = url, Method = "GET" })
+                    if okReq and type(res) == "table" then
+                        raw = res.Body or res.body
+                        okFetch = type(raw) == "string"
+                    end
+                end
+            end
+            if not okFetch or type(raw) ~= "string" then
+                Window:Notify("Serverhop", "Failed to fetch server list.", 3)
+                return
+            end
+            local okDecode, data = pcall(httpService.JSONDecode, httpService, raw)
+            if not okDecode or type(data) ~= "table" or type(data.data) ~= "table" then
+                Window:Notify("Serverhop", "Failed to parse server list.", 3)
+                return
+            end
+            local targetId = nil
+            for _, srv in ipairs(data.data) do
+                if type(srv) == "table" and type(srv.id) == "string" and srv.id ~= game.JobId then
+                    local playing = tonumber(srv.playing) or 0
+                    local maxPlayers = tonumber(srv.maxPlayers) or math.huge
+                    if playing < maxPlayers then
+                        targetId = srv.id
+                        break
+                    end
+                end
+            end
+            if not targetId then
+                Window:Notify("Serverhop", "No available small server found.", 3)
+                return
+            end
+            Window:Notify("Serverhop", "Joining small server...", 3)
+            local okTp = pcall(function()
+                teleportService:TeleportToPlaceInstance(game.PlaceId, targetId, LocalPlayer)
+            end)
+            if not okTp then
+                Window:Notify("Serverhop", "Teleport failed.", 3)
+            end
+        end)
+    end,
+})
 
 -- 2. Farming
 local FarmingTab = Window:AddTab("Farming", "⌂")
@@ -4113,6 +4830,7 @@ local STOP_ON_STOP_EVERYTHING = {
     DynamicWalkSpeed = true,
     UseRedCannon = true,
     UseJumpShortcuts = true,
+    UsePortals = true,
 }
 
 local function flagToggle(section, title, key, default, info)
@@ -4239,6 +4957,7 @@ flagToggle(FarmSettings, "Farm Triangulate", "FarmTriangulate", false)
 flagToggle(FarmSettings, "Farm Under Clouds", "FarmUnderClouds", true)
 flagToggle(FarmSettings, "Farm Under Balloons", "FarmUnderBalloons", false)
 flagToggle(FarmSettings, "Ignore Honey Tokens", "IgnoreHoneyTokens", false)
+flagToggle(FarmSettings, "Ignore Treats", "IgnoreTreats", false)
 flagToggle(FarmSettings, "Farm Near Position", "FarmNearPosition", false)
 registerBound("FieldPosition", FarmSettings:AddDropdown({
     Title = "Field Position",
@@ -4650,6 +5369,7 @@ registerBound("BadgePriority", Badges:AddDropdown({
 local CombatTab = Window:AddTab("Combat", "⚔")
 local CombatSec = CombatTab:AddSection("Combat", "left", true)
 flagToggle(CombatSec, "Auto Demon Mask", "AutoDemonMask", false)
+flagToggle(CombatSec, "Auto Diamond Mask", "AutoDiamondMask", false)
 CombatSec:AddDropdown({ Title = "Demon Mask Whitelist", Options = { "Ant Challenge", "Coconut Crab", "Commando Chick", "King Beetle", "Mondo Chick", "Robo Party", "Snowbear", "Stick Bug", "Tunnel Bear", "Vicious Bee" }, Width = 200, Multi = true, Icons = false })
 flagToggle(CombatSec, "Auto Stingers", "AutoStingers", false)
 CombatSec:AddDropdown({ Title = "Stingers Whitelist", Options = { "Ant Challenge", "Coconut Crab", "Commando Chick", "Mondo Chick", "Robo Party", "Snowbear", "Stick Bug", "Tunnel Bear" }, Width = 200, Multi = true, Icons = false })
@@ -4674,11 +5394,11 @@ flagToggle(MonstersSec, "Auto Kill Werewolf", "KillWerewolf", false)
 local ViciousSec = CombatTab:AddSection("Vicious Bee", "left", true)
 flagToggle(ViciousSec, "Auto Kill Vicious Bee", "KillVicious", false)
 flagToggle(ViciousSec, "Gifted Vicious Only", "GiftedViciousOnly", false)
-ViciousSec:AddSlider({ Title = "Min Level", Min = 1, Max = 12, Default = 1 })
-ViciousSec:AddSlider({ Title = "Max Level", Min = 1, Max = 12, Default = 12 })
+registerBound("ViciousMinLevel", ViciousSec:AddSlider({ Title = "Min Level", Min = 1, Max = 12, Default = 1, Callback = function(v) State.ViciousMinLevel = v end }))
+registerBound("ViciousMaxLevel", ViciousSec:AddSlider({ Title = "Max Level", Min = 1, Max = 12, Default = 12, Callback = function(v) State.ViciousMaxLevel = v end }))
 local CrabSec = CombatTab:AddSection("Coconut Crab", "left", true)
 flagToggle(CrabSec, "Auto Kill Coconut Crab", "KillCrab", false)
-CrabSec:AddDropdown({ Title = "Kill Method", Options = { "Walk", "Tween" }, Default = "Walk", Width = 200, Icons = false })
+registerBound("CrabKillMethod", CrabSec:AddDropdown({ Title = "Kill Method", Options = { "Walk", "Tween" }, Default = "Walk", Width = 200, Icons = false, Callback = function(v) State.CrabKillMethod = v end }))
 flagToggle(CrabSec, "Auto Oil", "AutoOilCrab", false)
 local MondoSec = CombatTab:AddSection("Mondo Chick", "left", true)
 flagToggle(MondoSec, "Auto Kill Mondo Chick", "KillMondo", false)
@@ -4707,8 +5427,8 @@ local MobTimerLabels = {
 local WindySec = CombatTab:AddSection("Windy Bee", "right", true)
 flagToggle(WindySec, "Auto Kill Windy Bee", "KillWindy", false)
 flagToggle(WindySec, "Auto Donate Cloud Vials", "AutoDonateCloudVials", false)
-WindySec:AddSlider({ Title = "Min Level", Min = 1, Max = 25, Default = 1 })
-WindySec:AddSlider({ Title = "Max Level", Min = 1, Max = 25, Default = 25 })
+registerBound("WindyMinLevel", WindySec:AddSlider({ Title = "Min Level", Min = 1, Max = 25, Default = 1, Callback = function(v) State.WindyMinLevel = v end }))
+registerBound("WindyMaxLevel", WindySec:AddSlider({ Title = "Max Level", Min = 1, Max = 25, Default = 25, Callback = function(v) State.WindyMaxLevel = v end }))
 local AntSec = CombatTab:AddSection("Ant Challenge", "right", true)
 AntSec:AddLabel("Fire cannot be dodged if hide flowers is enabled")
 flagToggle(AntSec, "Auto Ant Challenge", "AutoAntChallenge", false)
@@ -4723,7 +5443,7 @@ flagToggle(StumpSec, "Auto Keep Old", "KeepOldShell", false)
 StumpSec:AddButton({ Title = "Configure Amulet", Callback = function() Window:Notify("Never", "Amulet config coming soon.", 2) end })
 local CommandoSec = CombatTab:AddSection("Commando Chick", "right", true)
 flagToggle(CommandoSec, "Auto Kill Commando Chick", "KillCommando", false)
-CommandoSec:AddDropdown({ Title = "Kill Method", Options = { "Walk", "Tween" }, Default = "Walk", Width = 200, Icons = false })
+registerBound("CommandoKillMethod", CommandoSec:AddDropdown({ Title = "Kill Method", Options = { "Walk", "Tween" }, Default = "Walk", Width = 200, Icons = false, Callback = function(v) State.CommandoKillMethod = v end }))
 flagToggle(CommandoSec, "Respawn When Shell", "RespawnWhenShell", true)
 flagToggle(CommandoSec, "Help Alt", "HelpAltCommando", false)
 local StickSec = CombatTab:AddSection("Stick Bug Challenge", "right", true)
@@ -4839,11 +5559,67 @@ flagToggle(MemorySec, "Auto Extreme Memory Match", "AutoExtremeMM", false)
 local WindShrineSec = ToysTab:AddSection("Wind Shrine", "left", true)
 flagToggle(WindShrineSec, "Auto Wind Shrine", "AutoWindShrine", false)
 flagToggle(WindShrineSec, "Farm Winds", "FarmWinds", false)
+WindShrineSec:AddButton({
+    Title = "Check Wind Shrine Favour",
+    Callback = function()
+        task.spawn(function()
+            local favour = nil
+            if type(NeverEngine.GetWindShrineFavour) == "function" then
+                local ok, res = pcall(NeverEngine.GetWindShrineFavour, NeverEngine)
+                if ok and res ~= nil then
+                    favour = res
+                end
+            elseif type(NeverEngine.GetWindShrineFavor) == "function" then
+                local ok, res = pcall(NeverEngine.GetWindShrineFavor, NeverEngine)
+                if ok and res ~= nil then
+                    favour = res
+                end
+            end
+            if favour == nil and type(NeverEngine.GetStats) == "function" then
+                local ok, st = pcall(NeverEngine.GetStats, NeverEngine)
+                if ok and type(st) == "table" then
+                    favour = st.windShrineFavour or st.windShrineFavor
+                end
+            end
+            if favour == nil then
+                local okRs, rs = pcall(function()
+                    return game:GetService("ReplicatedStorage")
+                end)
+                if okRs and rs then
+                    local okStat, val = pcall(function()
+                        local events = rs:FindFirstChild("Events")
+                        local retrieve = events and events:FindFirstChild("RetrievePlayerStats")
+                        if retrieve and retrieve:IsA("RemoteFunction") then
+                            local stats = retrieve:InvokeServer()
+                            if type(stats) == "table" then
+                                if type(stats.WindShrine) == "table" then
+                                    return stats.WindShrine.Favor or stats.WindShrine.Favour
+                                end
+                                return stats.WindShrineFavor or stats.WindShrineFavour
+                            end
+                        end
+                        return nil
+                    end)
+                    if okStat and val ~= nil then
+                        favour = val
+                    end
+                end
+            end
+            if favour ~= nil then
+                Window:Notify("Wind Shrine", "Wind Shrine Favour: " .. tostring(favour), 5)
+            else
+                Window:Notify("Wind Shrine", "Could not read Wind Shrine favour.", 4)
+            end
+        end)
+    end,
+})
 local MiscToysSec = ToysTab:AddSection("Miscellaneous", "right", true)
 flagToggle(MiscToysSec, "Auto Honeystorm", "AutoHoneystorm", false)
 flagToggle(MiscToysSec, "Auto Wealth Clock", "AutoWealthClock", false)
 flagToggle(MiscToysSec, "Auto Sprout Summoner", "AutoSproutSummoner", false)
 flagToggle(MiscToysSec, "Auto Meteor Shower", "AutoMeteorShower", false)
+flagToggle(MiscToysSec, "Auto Sticker Stacker", "AutoStickerStacker", false)
+flagToggle(MiscToysSec, "Auto Delete Stickers", "AutoDeleteStickers", false)
 local DapperSec = ToysTab:AddSection("Dapper Bear Shop", "right", true)
 flagToggle(DapperSec, "Auto Buy Beequips", "AutoBuyBeequips", false)
 flagToggle(DapperSec, "Auto Delete Beequips", "AutoDeleteBeequips", false)
@@ -5027,6 +5803,9 @@ end, true))
 registerBound("UseJumpShortcuts", addToggle(Movement, "Use Jump Shortcuts", false, function(val)
     State.UseJumpShortcuts = val
 end, true))
+registerBound("UsePortals", addToggle(Movement, "Use Portals", false, function(val)
+    State.UsePortals = val
+end, true))
 registerBound("WalkSpeedEnabled", addToggle(Movement, "Enable Walk Speed", State.WalkSpeedEnabled, function(val)
     State.WalkSpeedEnabled = val
 end, true))
@@ -5084,24 +5863,27 @@ Movement:AddButton({
 local Settings = ConfigTab:AddSection("Settings", "right", true)
 
 local HttpService = game:GetService("HttpService")
-local CONFIG_FILE = "Never_configs.json"
+local LEGACY_CONFIG_FILE = "Never_configs.json"
+local accountKey = (LocalPlayer and type(LocalPlayer.Name) == "string" and LocalPlayer.Name ~= "")
+    and LocalPlayer.Name:gsub("[^%w_%-]", "_")
+    or "default"
+local CONFIG_FILE = "Never_configs_" .. accountKey .. ".json"
 local configs = {}
 local configMeta = {}
 
-local function loadConfigStore()
+local function readConfigFile(path)
     if type(readfile) ~= "function" then
-        return
+        return nil
     end
-    local ok, raw = pcall(readfile, CONFIG_FILE)
-    if not ok or type(raw) ~= "string" then
-        return
+    local ok, raw = pcall(readfile, path)
+    if not ok or type(raw) ~= "string" or raw == "" then
+        return nil
     end
     local okDecode, data = pcall(HttpService.JSONDecode, HttpService, raw)
     if not okDecode or type(data) ~= "table" then
-        return
+        return nil
     end
-    configs = type(data.configs) == "table" and data.configs or {}
-    configMeta = type(data.meta) == "table" and data.meta or {}
+    return data
 end
 
 local function saveConfigStore()
@@ -5111,6 +5893,23 @@ local function saveConfigStore()
     local okEncode, raw = pcall(HttpService.JSONEncode, HttpService, { configs = configs, meta = configMeta })
     if okEncode and type(raw) == "string" then
         pcall(writefile, CONFIG_FILE, raw)
+    end
+end
+
+local function loadConfigStore()
+    local data = readConfigFile(CONFIG_FILE)
+    local migrated = false
+    if not data then
+        data = readConfigFile(LEGACY_CONFIG_FILE)
+        migrated = data ~= nil
+    end
+    if not data then
+        return
+    end
+    configs = type(data.configs) == "table" and data.configs or {}
+    configMeta = type(data.meta) == "table" and data.meta or {}
+    if migrated then
+        saveConfigStore()
     end
 end
 
@@ -5461,7 +6260,7 @@ local function appendConsoleLog(msg)
 end
 appendConsoleLog("Never " .. NEVER_VERSION .. " initialized")
 
-local function setShowConsole(val)
+setShowConsole = function(val)
     State.ShowConsole = val
     pcall(function()
         game:GetService("StarterGui"):SetCore("DevConsoleVisible", val)
@@ -5571,7 +6370,7 @@ end, false), updateMultiFieldVisibility)
 registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
     setMobileToggle(val)
 end, false), setMobileToggle)
-registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, setShowConsole, false), setShowConsole)
+showConsoleToggle = registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, setShowConsole, false), setShowConsole)
 flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, "Automatically rejoins the server if disconnected.")
 
 local Detected = DebugTab:AddSection("Detected Features", "left", true)
@@ -5666,8 +6465,8 @@ task.spawn(function()
             return workspace.DistributedGameTime
         end)
         ServerUptimeLabel:Set("Server Uptime: " .. formatClock(okServerTime and serverTime or 0))
-        HoneyLabel:Set("Session Honey: " .. formatHoney(st.sessionHoney))
-        HphLabel:Set("Honey per Hour: " .. formatHoney(st.honeyPerHour))
+        HoneyLabel:Set("Session Honey: " .. formatHoney(math.max(0, tonumber(st.sessionHoney) or 0)))
+        HphLabel:Set("Honey per Hour: " .. formatHoney(math.max(0, tonumber(st.honeyPerHour) or 0)))
         AmountLeftLabel:Set("Amount Left: " .. tostring(tonumber(State.PlantAmount) or 0))
 
         local buckets = st.hourlyBuckets or {}
