@@ -254,30 +254,138 @@ function NeverUI:CreateWindow(options)
 		LayoutOrder = 2,
 	}, tabScroll)
 
-	local function applyFilter()
-		local q = string.lower(searchInput.Text or "")
-		local active = Window._activeTab
-		if not active then return end
-		for _, section in ipairs(active._sections) do
-			local match = q == "" or string.find(string.lower(section._name), q, 1, true) ~= nil
-			if not match then
-				for _, control in ipairs(section._controls) do
-					if string.find(string.lower(control), q, 1, true) then
-						match = true
-						break
-					end
-				end
-			end
-			section._frame.Visible = match
-		end
-	end
-	searchInput:GetPropertyChangedSignal("Text"):Connect(applyFilter)
-	Window.ApplyFilter = applyFilter
-
 	local function track(conn)
 		table.insert(Window._connections, conn)
 		return conn
 	end
+
+	local TAB_MATCH_TEXT = Color3.fromRGB(255, 255, 255)
+	local TAB_DIM_TEXT = Color3.fromRGB(110, 114, 122)
+
+	local function matchesQuery(text, q)
+		if q == "" then
+			return true
+		end
+		return string.find(string.lower(tostring(text or "")), q, 1, true) ~= nil
+	end
+
+	local function sectionMatches(section, q)
+		if q == "" then
+			return true
+		end
+		if matchesQuery(section._name, q) then
+			return true
+		end
+		for _, control in ipairs(section._controls) do
+			if matchesQuery(control, q) then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function tabMatches(tab, q)
+		if q == "" then
+			return true
+		end
+		if matchesQuery(tab._name, q) then
+			return true
+		end
+		for _, section in ipairs(tab._sections) do
+			if sectionMatches(section, q) then
+				return true
+			end
+		end
+		for _, control in ipairs(tab._controls) do
+			if matchesQuery(control, q) then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function getTabBgTransparency(tab, isFiltering, hovered)
+		if isFiltering then
+			if tab._active then
+				return 0.85
+			end
+			if hovered then
+				return tab._matched and 0.87 or 0.94
+			end
+			return tab._matched and 0.90 or 0.98
+		end
+		if tab._active then
+			return 0.85
+		end
+		return hovered and 0.93 or 0.96
+	end
+
+	local function setTabBgTransparency(tab, targetBg, animate)
+		if not tab._button then return end
+		if tab._bgTween then
+			pcall(function() tab._bgTween:Cancel() end)
+			tab._bgTween = nil
+		end
+		if animate then
+			local ok, tw = pcall(function()
+				return TweenService:Create(tab._button, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { BackgroundTransparency = targetBg })
+			end)
+			if ok and tw then
+				tab._bgTween = tw
+				tw:Play()
+				return
+			end
+		end
+		tab._button.BackgroundTransparency = targetBg
+	end
+
+	local function applyFilter(animateBg)
+		local q = string.lower(searchInput.Text or "")
+		local isFiltering = q ~= ""
+
+		for _, tab in ipairs(Window._tabs) do
+			for _, section in ipairs(tab._sections) do
+				section._frame.Visible = sectionMatches(section, q)
+			end
+
+			local matched = not isFiltering or tabMatches(tab, q)
+			tab._matched = matched
+			local btn = tab._button
+			if btn then
+				if isFiltering then
+					if matched then
+						btn.TextColor3 = TAB_MATCH_TEXT
+						btn.TextTransparency = 0
+					else
+						btn.TextColor3 = TAB_DIM_TEXT
+						btn.TextTransparency = 0.55
+					end
+				else
+					btn.TextColor3 = C.Text
+					btn.TextTransparency = 0
+				end
+				setTabBgTransparency(tab, getTabBgTransparency(tab, isFiltering, tab._hovered == true), animateBg == true)
+			end
+			if tab._icon then
+				if isFiltering then
+					if matched then
+						tab._icon.ImageColor3 = TAB_MATCH_TEXT
+						tab._icon.ImageTransparency = 0
+					else
+						tab._icon.ImageColor3 = TAB_DIM_TEXT
+						tab._icon.ImageTransparency = 0.55
+					end
+				else
+					tab._icon.ImageColor3 = Color3.new(1, 1, 1)
+					tab._icon.ImageTransparency = 0
+				end
+			end
+		end
+	end
+	track(searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+		applyFilter(false)
+	end))
+	Window.ApplyFilter = applyFilter
 
 	local dragging, dragStart, startPos = false, nil, nil
 	track(bar.InputBegan:Connect(function(input)
@@ -399,8 +507,12 @@ function NeverUI:CreateWindow(options)
 		local Tab = {}
 		Tab._name = tabName
 		Tab._sections = {}
+		Tab._controls = {}
 		Tab._columns = {}
 		Tab._active = false
+		Tab._matched = true
+		Tab._hovered = false
+		Tab._bgTween = nil
 
 		local button = create("TextButton", {
 			Name = "Tab_" .. tabName,
@@ -413,6 +525,7 @@ function NeverUI:CreateWindow(options)
 			Font = Enum.Font.GothamBold,
 			TextSize = 11,
 			TextColor3 = C.Text,
+			TextTransparency = 0,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			LayoutOrder = #self._tabs + 3,
 		}, tabScroll)
@@ -420,13 +533,14 @@ function NeverUI:CreateWindow(options)
 
 		local icon = TAB_ICONS[tabName]
 		if icon then
-			create("ImageLabel", {
+			Tab._icon = create("ImageLabel", {
 				Name = "TabIcon",
 				Position = UDim2.fromOffset(5, 5),
 				Size = UDim2.fromOffset(12, 12),
 				BackgroundTransparency = 1,
 				Image = icon,
 				ImageColor3 = Color3.new(1, 1, 1),
+				ImageTransparency = 0,
 			}, button)
 		end
 		Tab._button = button
@@ -557,12 +671,18 @@ function NeverUI:CreateWindow(options)
 			end
 
 			local function register(text)
-				table.insert(Section._controls, tostring(text or ""))
+				local entry = tostring(text or "")
+				table.insert(Section._controls, entry)
+				table.insert(Tab._controls, entry)
+				if (searchInput.Text or "") ~= "" then
+					Window.ApplyFilter(false)
+				end
+				return #Section._controls, #Tab._controls
 			end
 
 			function Section:AddLabel(text)
 				local labelText = tostring(text or "")
-				register(labelText)
+				local secIdx, tabIdx = register(labelText)
 				local label = create("TextLabel", {
 					Name = "Label",
 					Size = UDim2.new(1, 0, 0, 17),
@@ -575,7 +695,17 @@ function NeverUI:CreateWindow(options)
 				}, box)
 				local data = { _label = label }
 				function data:Set(value)
-					label.Text = tostring(value or "")
+					local nextText = tostring(value or "")
+					label.Text = nextText
+					if secIdx then
+						Section._controls[secIdx] = nextText
+					end
+					if tabIdx then
+						Tab._controls[tabIdx] = nextText
+					end
+					if (searchInput.Text or "") ~= "" then
+						Window.ApplyFilter(false)
+					end
 				end
 				function data:Get()
 					return label.Text
@@ -1280,34 +1410,39 @@ function NeverUI:CreateWindow(options)
 			end
 
 			table.insert(Tab._sections, Section)
+			if (searchInput.Text or "") ~= "" then
+				Window.ApplyFilter(false)
+			end
 			return Section
 		end
 
 		function Tab:Select()
 			for _, other in ipairs(Window._tabs) do
 				other._active = false
-				TweenService:Create(other._button, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { BackgroundTransparency = 0.96 }):Play()
 				for _, column in pairs(other._columns) do
 					column.scroll.Visible = false
 				end
 			end
 			Tab._active = true
 			Window._activeTab = Tab
-			TweenService:Create(Tab._button, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { BackgroundTransparency = 0.85 }):Play()
 			for _, column in pairs(Tab._columns) do
 				column.scroll.Visible = true
 			end
-			Window.ApplyFilter()
+			Window.ApplyFilter(true)
 		end
 
 		button.MouseEnter:Connect(function()
+			Tab._hovered = true
 			if not Tab._active then
-				TweenService:Create(button, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { BackgroundTransparency = 0.93 }):Play()
+				local isFiltering = (searchInput.Text or "") ~= ""
+				setTabBgTransparency(Tab, getTabBgTransparency(Tab, isFiltering, true), true)
 			end
 		end)
 		button.MouseLeave:Connect(function()
+			Tab._hovered = false
 			if not Tab._active then
-				TweenService:Create(button, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { BackgroundTransparency = 0.96 }):Play()
+				local isFiltering = (searchInput.Text or "") ~= ""
+				setTabBgTransparency(Tab, getTabBgTransparency(Tab, isFiltering, false), true)
 			end
 		end)
 
@@ -1318,6 +1453,8 @@ function NeverUI:CreateWindow(options)
 		table.insert(self._tabs, Tab)
 		if #self._tabs == 1 then
 			Tab:Select()
+		elseif (searchInput.Text or "") ~= "" then
+			Window.ApplyFilter(false)
 		end
 		return Tab
 	end
@@ -1651,6 +1788,9 @@ local Engine = {
     _bossLoot = nil :: { pos: Vector3, radius: number, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean }?,
     _questField = nil :: string?,
     _questCacheAt = 0,
+    _questStats = nil :: any,
+    _questRefreshing = false,
+    _questClaimAt = 0,
     _lastActiveSproutField = nil :: string?,
     _lastActiveSproutAt = 0,
     _sproutLootField = nil :: string?,
@@ -2514,6 +2654,86 @@ local function isFieldUnlocked(fieldName: string): boolean
     return getPlayerBeeCount() >= req
 end
 
+-- Smart Auto Quest: resolve the field named by the active quest description
+local QUEST_REFRESH_INTERVAL = 8
+
+-- Longest names first so "Blue Flower Field" wins over a shorter partial match
+local QUEST_FIELD_ORDER: { string } = (function(): { string }
+    local list: { string } = {}
+    for fieldName in pairs(FIELD_FALLBACKS) do
+        table.insert(list, fieldName)
+    end
+    table.sort(list, function(a: string, b: string): boolean
+        return #a > #b
+    end)
+    return list
+end)()
+
+-- Bounded recursive harvest of quest strings (descriptions + task keys)
+local function collectQuestTexts(value: any, out: { string }, depth: number)
+    if depth > 6 or #out >= 64 then
+        return
+    end
+    local kind = typeof(value)
+    if kind == "string" then
+        table.insert(out, value)
+    elseif kind == "table" then
+        for key, nested in pairs(value) do
+            if typeof(key) == "string" then
+                table.insert(out, key)
+            end
+            collectQuestTexts(nested, out, depth + 1)
+        end
+    end
+end
+
+local function pickQuestField(): string?
+    local stats = Engine._questStats
+    if type(stats) ~= "table" then
+        return nil
+    end
+    local quests = (stats :: any).Quests
+    if type(quests) ~= "table" then
+        return nil
+    end
+    local texts: { string } = {}
+    collectQuestTexts(quests, texts, 0)
+    if #texts == 0 then
+        return nil
+    end
+    local joined = string.lower(table.concat(texts, " | "))
+    for _, fieldName in ipairs(QUEST_FIELD_ORDER) do
+        if string.find(joined, string.lower(fieldName), 1, true) and isFieldUnlocked(fieldName) then
+            return fieldName
+        end
+    end
+    return nil
+end
+
+-- Non-blocking: the InvokeServer refresh runs in its own thread, never in Heartbeat
+local function getQuestTargetField(): string?
+    local now = os.clock()
+    if now - (Engine._questCacheAt or 0) >= QUEST_REFRESH_INTERVAL and not Engine._questRefreshing then
+        Engine._questCacheAt = now
+        Engine._questRefreshing = true
+        task.spawn(function()
+            local events = ReplicatedStorage:FindFirstChild("Events")
+            local retrieve = events and events:FindFirstChild("RetrievePlayerStats")
+            if retrieve and retrieve:IsA("RemoteFunction") then
+                local ok, stats = pcall(function()
+                    return retrieve:InvokeServer()
+                end)
+                if ok and type(stats) == "table" then
+                    Engine._questStats = stats
+                end
+            end
+            Engine._questField = pickQuestField()
+            Engine._questRefreshing = false
+        end)
+    end
+    return Engine._questField
+end
+
 local function getSproutRarity(sprout: Instance): string
     local attr = sprout:GetAttribute("SproutType") or sprout:GetAttribute("Rarity")
     local text = tostring(attr or sprout.Name)
@@ -2824,6 +3044,32 @@ local function callEvent(event: Instance, method: string, ...: any)
             (event :: any)[method](event, table.unpack(args, 1, args.n))
         end)
     end)
+end
+
+-- Smart Auto Quest: accept/claim whatever quest remotes the game exposes
+local QUEST_CLAIM_INTERVAL = 15
+local QUEST_REMOTES = { "CompleteQuest", "GiveQuest" }
+
+local function stepAutoQuest()
+    if not State.AutoQuest then
+        return
+    end
+    local now = os.clock()
+    if now - (Engine._questClaimAt or 0) < QUEST_CLAIM_INTERVAL then
+        return
+    end
+    Engine._questClaimAt = now
+
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    if not events then
+        return
+    end
+    for _, remoteName in ipairs(QUEST_REMOTES) do
+        local remote = events:FindFirstChild(remoteName)
+        if remote and (remote:IsA("RemoteEvent") or remote:IsA("RemoteFunction")) then
+            callEvent(remote, if remote:IsA("RemoteFunction") then "InvokeServer" else "FireServer")
+        end
+    end
 end
 
 local function equipAccessory(accessoryName: string): boolean
@@ -4246,9 +4492,13 @@ local function stepAutoFarm()
         else
             Engine._sproutLootField = nil
             local puffPos = getActivePuffshroomPosition()
+            local questField = if State.AutoQuest then getQuestTargetField() else nil
             if puffPos then
                 fieldCFrame = CFrame.new(puffPos.X, puffPos.Y + 3.5, puffPos.Z)
                 fieldSize = Vector3.new(55, 10, 55)
+            elseif questField then
+                fieldName = questField
+                fieldCFrame, fieldSize = getFieldData(questField)
             elseif State.AutoGuidingStar then
                 local guidingField = getGuidingStarField()
                 if guidingField then
@@ -4711,6 +4961,7 @@ function Engine:Start()
         stepAutoSprinkler()
         stepAutoPlantSprout()
         stepBadges()
+        stepAutoQuest()
         stepAutoMask()
         stepAutoGiftedBasic()
         stepStickers()
