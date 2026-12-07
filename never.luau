@@ -1444,6 +1444,8 @@ local State = {
     CrabKillMethod = "Walk",
     CommandoKillMethod = "Walk",
     RespawnWhenShell = false,
+    LootOnlyIfDropped = true,
+    AutoQuest = false,
 
     -- World Objectives
     FarmSprouts = false,
@@ -1645,6 +1647,10 @@ local Engine = {
     _collectedTokens = {} :: { [Instance]: number },
     _lastBloomCount = 0,
     _bloomPoppedUntil = 0,
+    _activeCombatMob = nil :: { keyword: string, pos: Vector3, at: number }?,
+    _bossLoot = nil :: { pos: Vector3, radius: number, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean }?,
+    _questField = nil :: string?,
+    _questCacheAt = 0,
     _lastActiveSproutField = nil :: string?,
     _lastActiveSproutAt = 0,
     _sproutLootField = nil :: string?,
@@ -1937,7 +1943,7 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
     else
         local speed = math.max(tonumber(State.TweenSpeed) or 65, 1)
         if self._fastTweenBoost then
-            speed = speed * 1.8
+            speed = math.max(speed * 1.8, 130)
             self._fastTweenBoost = false
         end
         local distance = (hrp.Position - targetCFrame.Position).Magnitude
@@ -2318,7 +2324,8 @@ local function getBestToken(
     fieldSize: Vector3,
     playerPos: Vector3,
     hazards: { { pos: Vector3, radius: number } },
-    sproutLootMode: boolean?
+    sproutLootMode: boolean?,
+    lootCfg: { pos: Vector3, radius: number, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean }?
 ): (BasePart?, number)
     if not State.CollectTokens then
         return nil, -math.huge
@@ -2355,9 +2362,20 @@ local function getBestToken(
             local inField = distFromField <= fieldRadius and math.abs(tokenPos.Y - fieldCenter.Y) <= 24
             local isNearby = distFromPlayer <= NEARBY_TOKEN_RADIUS
 
-            if inField or isNearby then
-                local isSticker = child:FindFirstChild("Spots") ~= nil
-                if isSticker and not State.CollectStickers then
+            local isSticker = child:FindFirstChild("Spots") ~= nil
+            local tokenLabel = tostring(child:GetAttribute("TokenName") or child:GetAttribute("Name") or "")
+            local isSelectedRare = false
+            if State.FastTweenToRares and type(State.RaresList) == "table" and #State.RaresList > 0 then
+                if (isSticker and isInSelectedList(State.RaresList, "Sticker")) or (tokenLabel ~= "" and isInSelectedList(State.RaresList, tokenLabel)) then
+                    local rareField = getNearestFieldName(tokenPos)
+                    if not rareField or isFieldUnlocked(rareField) then
+                        isSelectedRare = true
+                    end
+                end
+            end
+
+            if inField or isNearby or isSelectedRare then
+                if isSticker and not State.CollectStickers and not isSelectedRare then
                     continue
                 end
 
@@ -2368,12 +2386,30 @@ local function getBestToken(
                     if State.IgnoreHoneyTokens and isHoney then
                         continue
                     end
+                    local labelLower = string.lower(tokenLabel)
+                    if State.IgnoreTreats and (string.find(labelLower, "treat", 1, true) or string.find(string.lower(child.Name), "treat", 1, true)) then
+                        continue
+                    end
                     local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
                     local isBeeAbility = (child.BrickColor.Name == "Pastel blue-green") and not isSticker and not isTokenLink
                     local isResourceDrop = not isBeeAbility and not isHoney and not isTokenLink
 
                     local score = 600 - distFromPlayer * 3
-                    if sproutLootMode then
+                    if isSelectedRare then
+                        score += 5000
+                    end
+                    if lootCfg then
+                        if lootCfg.prioTokenLink and isTokenLink then
+                            score += 2500
+                        elseif not lootCfg.noTokenLink and isTokenLink and State.PrioritizeTokenLinks then
+                            score += 2200
+                        end
+                        if isResourceDrop or isSticker then
+                            score += 2200
+                        elseif isBeeAbility then
+                            score -= 200
+                        end
+                    elseif sproutLootMode then
                         if isResourceDrop or isSticker then
                             score += 1800
                         elseif isTokenLink then
@@ -2385,13 +2421,8 @@ local function getBestToken(
                     if isSticker and State.CollectStickers then
                         score += 500
                     end
-                    if isTokenLink and State.PrioritizeTokenLinks then
+                    if not lootCfg and isTokenLink and State.PrioritizeTokenLinks then
                         score += 2200
-                    end
-                    local tokenLabel = tostring(child:GetAttribute("TokenName") or child:GetAttribute("Name") or "")
-                    local labelLower = string.lower(tokenLabel)
-                    if State.IgnoreTreats and (string.find(labelLower, "treat", 1, true) or string.find(string.lower(child.Name), "treat", 1, true)) then
-                        continue
                     end
                     if tokenLabel ~= "" then
                         local priorityBoost = PRIORITY_TOKEN_BOOSTS[tokenLabel]
@@ -3312,7 +3343,7 @@ local function getKillMethod(cfg: MonsterCheck): string?
     return if tostring(State[cfg.methodKey] or "Walk") == "Tween" then "Tween" else "Walk"
 end
 
-local function getTargetMonsterOffset(): (CFrame?, string?)
+local function getTargetMonsterOffset(hrpPos: Vector3?): (CFrame?, string?, boolean)
     local monsters = Workspace:FindFirstChild("Monsters")
     local checks: { MonsterCheck } = {
         {
@@ -3336,15 +3367,21 @@ local function getTargetMonsterOffset(): (CFrame?, string?)
         { enabled = State.KillCrab, keyword = "coconut crab", spawnerKey = "coconutcrab", offset = Vector3.new(0, 18, 16), methodKey = "CrabKillMethod" },
         { enabled = State.KillTunnelBear, keyword = "tunnel bear", spawnerKey = "tunnelbear", offset = Vector3.new(0, 12, 14) },
         { enabled = State.KillKingBeetle, keyword = "king beetle", spawnerKey = "king beetle", offset = Vector3.new(0, 10, 12) },
-        { enabled = State.KillAphid, keyword = "aphid", spawnerKey = "", offset = Vector3.new(0, 8, 6) },
-        { enabled = State.KillLadybug, keyword = "ladybug", spawnerKey = "ladybug", offset = Vector3.new(0, 8, 6) },
-        { enabled = State.KillRhino, keyword = "rhino", spawnerKey = "rhino", offset = Vector3.new(0, 8, 6) },
-        { enabled = State.KillSpider, keyword = "spider", spawnerKey = "spider", offset = Vector3.new(0, 10, 8) },
-        { enabled = State.KillMantis, keyword = "mantis", spawnerKey = "mantis", offset = Vector3.new(0, 10, 8) },
-        { enabled = State.KillScorpion, keyword = "scorpion", spawnerKey = "rosebush", offset = Vector3.new(0, 8, 6) },
-        { enabled = State.KillWerewolf, keyword = "werewolf", spawnerKey = "werewolf", offset = Vector3.new(0, 12, 10) },
+        { enabled = State.KillAphid, keyword = "aphid", spawnerKey = "", offset = Vector3.new(0, 2, 16) },
+        { enabled = State.KillLadybug, keyword = "ladybug", spawnerKey = "ladybug", offset = Vector3.new(0, 2, 16) },
+        { enabled = State.KillRhino, keyword = "rhino", spawnerKey = "rhino", offset = Vector3.new(0, 2, 16) },
+        { enabled = State.KillSpider, keyword = "spider", spawnerKey = "spider", offset = Vector3.new(0, 2, 16) },
+        { enabled = State.KillMantis, keyword = "mantis", spawnerKey = "mantis", offset = Vector3.new(0, 2, 16) },
+        { enabled = State.KillScorpion, keyword = "scorpion", spawnerKey = "rosebush", offset = Vector3.new(0, 2, 16) },
+        { enabled = State.KillWerewolf, keyword = "werewolf", spawnerKey = "werewolf", offset = Vector3.new(0, 2, 16) },
     }
 
+    local isGroundKite = {
+        aphid = true, ladybug = true, rhino = true, spider = true,
+        mantis = true, scorpion = true, werewolf = true,
+    }
+
+    local now = os.clock()
     if monsters then
         for _, cfg in ipairs(checks) do
             if cfg.enabled then
@@ -3354,7 +3391,20 @@ local function getTargetMonsterOffset(): (CFrame?, string?)
                         if not mobHum or mobHum.Health > 0 then
                             local mobPos = getInstancePosition(mob)
                             if mobPos and isMonsterAllowed(cfg, mob) then
-                                return CFrame.new(mobPos + cfg.offset), getKillMethod(cfg)
+                                Engine._activeCombatMob = { keyword = cfg.keyword, pos = mobPos, at = now }
+                                local method = getKillMethod(cfg)
+                                if isGroundKite[cfg.keyword] and hrpPos and method ~= "Tween" then
+                                    local flatAway = Vector3.new(hrpPos.X - mobPos.X, 0, hrpPos.Z - mobPos.Z)
+                                    local flatDist = flatAway.Magnitude
+                                    if flatDist >= 12 and flatDist <= 22 then
+                                        -- safe kiting range: stay put so bees kill it without taking contact damage
+                                        return CFrame.new(hrpPos), method, false
+                                    end
+                                    local dir = if flatDist > 0.1 then flatAway.Unit else Vector3.new(0, 0, 1)
+                                    local kitePos = Vector3.new(mobPos.X + dir.X * 16, mobPos.Y + 2, mobPos.Z + dir.Z * 16)
+                                    return CFrame.new(kitePos), method, true
+                                end
+                                return CFrame.new(mobPos + cfg.offset), method, true
                             end
                         end
                     end
@@ -3363,9 +3413,24 @@ local function getTargetMonsterOffset(): (CFrame?, string?)
         end
     end
 
+    -- Check if active combat mob just died -> start per-boss loot window
+    if Engine._activeCombatMob and (now - Engine._activeCombatMob.at) < 3 then
+        local dead = Engine._activeCombatMob
+        Engine._activeCombatMob = nil
+        local kw = dead.keyword
+        if kw == "coconut crab" then
+            Engine._bossLoot = { pos = dead.pos, radius = 65, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
+        elseif kw == "tunnel bear" then
+            Engine._bossLoot = { pos = dead.pos, radius = 90, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
+        elseif kw == "king beetle" or kw == "commando" then
+            Engine._bossLoot = { pos = dead.pos, radius = 55, untilAt = now + 10, prioTokenLink = false, noTokenLink = false }
+        elseif kw ~= "stump snail" then
+            Engine._bossLoot = { pos = dead.pos, radius = 45, untilAt = now + 6, prioTokenLink = false, noTokenLink = false }
+        end
+    end
+
     local spawners = Workspace:FindFirstChild("MonsterSpawners")
     if spawners then
-        local now = os.clock()
         for _, cfg in ipairs(checks) do
             if cfg.enabled and cfg.spawnerKey ~= "" then
                 for _, spawner in ipairs(spawners:GetChildren()) do
@@ -3375,7 +3440,7 @@ local function getTargetMonsterOffset(): (CFrame?, string?)
                             local spPos = getInstancePosition(spawner)
                             if spPos then
                                 Engine._spawnerVisitedAt[spawner] = now
-                                return CFrame.new(spPos + Vector3.new(0, 3, 0)), getKillMethod(cfg)
+                                return CFrame.new(spPos + Vector3.new(0, 3, 0)), getKillMethod(cfg), true
                             end
                         end
                     end
@@ -3384,7 +3449,7 @@ local function getTargetMonsterOffset(): (CFrame?, string?)
         end
     end
 
-    return nil, nil
+    return nil, nil, false
 end
 
 local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
@@ -4141,6 +4206,11 @@ local function stepAutoFarm()
     local sproutLootMode = false
     local nowClock = os.clock()
     local sproutPos, sproutField = getActiveSproutInfo()
+    local activeBossLoot = if Engine._bossLoot and nowClock < Engine._bossLoot.untilAt then Engine._bossLoot else nil
+    if not activeBossLoot then
+        Engine._bossLoot = nil
+    end
+
     if sproutPos then
         if sproutField then
             fieldName = sproutField
@@ -4159,11 +4229,17 @@ local function stepAutoFarm()
             fieldName = Engine._sproutLootField
             fieldCFrame, fieldSize = getFieldData(fieldName)
             sproutLootMode = true
+        elseif activeBossLoot then
+            fieldCFrame = CFrame.new(activeBossLoot.pos)
+            fieldSize = Vector3.new(activeBossLoot.radius * 2, 18, activeBossLoot.radius * 2)
+            sproutLootMode = true
         elseif mondoTarget then
             fieldName = "Mountain Top Field"
             fieldCFrame, fieldSize = getFieldData("Mountain Top Field")
             sproutLootMode = mondoLoot
-            if not mondoLoot and (hrp.Position - mondoTarget.Position).Magnitude > 14 then
+            if mondoLoot then
+                activeBossLoot = { pos = fieldCFrame.Position, radius = 65, untilAt = Engine._mondoLootUntil or (nowClock + 15), prioTokenLink = false, noTokenLink = true }
+            elseif (hrp.Position - mondoTarget.Position).Magnitude > 14 then
                 dispatchMove(mondoTarget)
                 return
             end
@@ -4197,15 +4273,15 @@ local function stepAutoFarm()
     local particleScan = updateAndClassifyParticles(fieldCFrame.Position, fieldSize)
     updateFacing(hrp, fieldCFrame.Position, particleScan)
 
-    -- 2. Monster Combat Priority (paused during active sprout/mondo loot collection)
+    -- 2. Monster Combat Priority (paused during active sprout/boss/mondo loot collection)
     if not sproutLootMode then
         if tryRespawnForCommandoShell(hum) then
             return
         end
-        local monsterTarget, monsterMethod = getTargetMonsterOffset()
+        local monsterTarget, monsterMethod, shouldMoveMob = getTargetMonsterOffset(hrp.Position)
         if monsterTarget then
             if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
-                if (hrp.Position - monsterTarget.Position).Magnitude > 6 then
+                if shouldMoveMob and (hrp.Position - monsterTarget.Position).Magnitude > 4 then
                     dispatchMove(monsterTarget, monsterMethod)
                 end
                 return
@@ -4314,8 +4390,13 @@ local function stepAutoFarm()
         return
     end
 
-    -- 6. Collect best Token or Particle Target inside field
-    local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards, sproutLootMode)
+    -- 6. Collect best Token or Particle Target inside field (or global FastTweenToRares)
+    local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards, sproutLootMode, activeBossLoot)
+    if activeBossLoot and State.LootOnlyIfDropped ~= false and not bestToken then
+        Engine._bossLoot = nil
+        Engine._mondoLootUntil = 0
+        return
+    end
     local bestParticlePos: Vector3? = nil
     local bestParticleKind: string? = nil
     local bestParticleInst: Instance? = nil
@@ -4368,7 +4449,7 @@ local function stepAutoFarm()
         end
         if isRareTarget then
             Engine._fastTweenBoost = true
-            dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Tween", bestToken)
+            dispatchMove(CFrame.new(bestToken.Position.X, bestToken.Position.Y + 3, bestToken.Position.Z), "Tween", bestToken)
         else
             dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk", bestToken)
         end
@@ -5535,6 +5616,7 @@ flagToggle(BossesSec, "Auto Keep Old", "KeepOldKingBeetle", false)
 BossesSec:AddButton({ Title = "Configure Amulet", Callback = function() Window:Notify("Never", "Amulet config coming soon.", 2) end })
 local MonstersSec = CombatTab:AddSection("Monsters", "left", true)
 flagToggle(MonstersSec, "Auto Avoid Mobs", "AvoidViciousSpikes", true)
+flagToggle(MonstersSec, "Loot Only If Dropped", "LootOnlyIfDropped", true)
 flagToggle(MonstersSec, "Auto Kill Aphid", "KillAphid", true)
 flagToggle(MonstersSec, "Auto Kill Ladybug", "KillLadybug", false)
 flagToggle(MonstersSec, "Auto Kill Rhino Beetle", "KillRhino", false)
@@ -6733,6 +6815,33 @@ flagToggle(Detected, "Run without autofarm", "RunWithoutAutofarm", false)
 flagToggle(Detected, "Fast Shower Tween", "FastShowerTween", false)
 flagToggle(Detected, "Fast Coconut Tween", "FastCoconutTween", false)
 flagToggle(Detected, "Fast Tween To Rares", "FastTweenToRares", false)
+local RARE_ITEM_ICONS = {
+    ["Blue Extract"] = "rbxassetid://2495936060",
+    ["Red Extract"] = "rbxassetid://2495935291",
+    ["Caustic Wax"] = "rbxassetid://8277780065",
+    ["Swirled Wax"] = "rbxassetid://8277781688",
+    ["Cloud Vial"] = "rbxassetid://3036899811",
+    ["Diamond Egg"] = "rbxassetid://1471850677",
+    ["Gold Egg"] = "rbxassetid://1471849394",
+    ["Mythic Egg"] = "rbxassetid://4520739302",
+    ["Star Egg"] = "rbxassetid://2007771339",
+    ["Star Jelly"] = "rbxassetid://2319943273",
+    ["Star Treat"] = "rbxassetid://2028574353",
+    ["Glitter"] = "rbxassetid://2542899798",
+    ["Glue"] = "rbxassetid://2504978518",
+    ["Oil"] = "rbxassetid://2545746569",
+    ["Enzymes"] = "rbxassetid://2584584968",
+    ["Tropical Drink"] = "rbxassetid://3835877932",
+    ["Purple Potion"] = "rbxassetid://4935580111",
+    ["Super Smoothie"] = "rbxassetid://5144657109",
+    ["Magic Bean"] = "rbxassetid://2529092020",
+    ["Loaded Dice"] = "rbxassetid://8055428094",
+    ["Neonberry"] = "rbxassetid://4483236276",
+    ["Gingerbread Bear"] = "rbxassetid://6077173317",
+    ["Marshmallow Bee"] = "rbxassetid://3030569073",
+    ["Turpentine"] = "rbxassetid://8277901755",
+    ["Sticker"] = "rbxassetid://1629547638",
+}
 registerBound("RaresList", Detected:AddDropdown({
     Title = "Rares List",
     Options = {
@@ -6745,7 +6854,7 @@ registerBound("RaresList", Detected:AddDropdown({
     },
     Width = 200,
     Multi = true,
-    Icons = false,
+    Icons = RARE_ITEM_ICONS,
     Callback = function(list)
         State.RaresList = list
     end,
