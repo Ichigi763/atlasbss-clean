@@ -1375,6 +1375,7 @@ local State = {
     -- Token Collection
     CollectTokens = true,
     PrioritizeTokenLinks = true,
+    SmileyWait = 2,
     CollectStickers = true,
     IgnoreTreats = false,
 
@@ -1423,6 +1424,7 @@ local State = {
     WindyMaxLevel = 25,
     CrabKillMethod = "Walk",
     CommandoKillMethod = "Walk",
+    RespawnWhenShell = false,
 
     -- World Objectives
     FarmSprouts = false,
@@ -1445,6 +1447,7 @@ local State = {
     FaceBubbles = false,
     FaceFires = false,
     FaceBlooms = false,
+    RefreshFlames = false,
     FaceMethod = "BodyGyro",
 
     -- Anti-Lag
@@ -1475,6 +1478,7 @@ local State = {
     AutoDeleteStickers = false,
     GatherInterrupt = true,
     UsePortals = false,
+    AutoGummyBeacon = false,
 }
 
 -- Constants
@@ -1486,6 +1490,9 @@ local VICIOUS_SPIKE_RADIUS = 8
 local VICIOUS_SPIKE_LINGER = 2.0
 local SPINNER_AVOID_RADIUS = 20
 local WIND_AVOID_RADIUS = 22
+local STUMP_SNAIL_AVOID_RADIUS = 22
+local MONDO_CHICK_AVOID_RADIUS = 26
+local COMMANDO_SHELL_RESPAWN_COOLDOWN = 15
 local DIG_INTERVAL = 0.12
 local WANDER_INTERVAL = 1.5
 local HIVE_TOGGLE_COOLDOWN = 2.5
@@ -2157,7 +2164,7 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                     table.insert(result.targets, { pos = pos, priority = 640, kind = "FuzzBomb" })
                 end
             elseif (name == "Fire" or name == "Flame") and inFieldBounds then
-                if State.FarmFires then
+                if State.FarmFires or State.RefreshFlames then
                     table.insert(result.targets, { pos = pos, priority = 635, kind = "Fire" })
                 end
             elseif string.find(name, "Petal", 1, true) and inFieldBounds then
@@ -2176,9 +2183,10 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 if State.FarmTriangulate then
                     table.insert(result.targets, { pos = pos, priority = 660, kind = "Triangulate" })
                 end
-            elseif (string.find(name, "Puppy", 1, true) or string.find(name, "Tennis", 1, true)) and inFieldBounds then
+            elseif (string.find(name, "Puppy", 1, true) or string.find(name, "Tennis", 1, true)
+                or (string.find(name, "Ball", 1, true) and not string.find(name, "Balloon", 1, true))) and inFieldBounds then
                 if State.FarmPuppyBall then
-                    table.insert(result.targets, { pos = pos, priority = 670, kind = "PuppyBall" })
+                    table.insert(result.targets, { pos = pos, priority = 920, kind = "PuppyBall" })
                 end
             end
         end
@@ -2202,6 +2210,23 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
             table.remove(Engine._lingeringSpikes, i)
         elseif State.AvoidViciousSpikes then
             table.insert(result.hazards, { pos = entry.pos, radius = VICIOUS_SPIKE_RADIUS })
+        end
+    end
+
+    -- Boss body hazards: sprouts/puffs/vicious/windy keep clear unless we are training/killing them
+    local monsters = Workspace:FindFirstChild("Monsters")
+    if monsters then
+        for _, mob in ipairs(monsters:GetChildren()) do
+            local mobPos = getInstancePosition(mob)
+            local mobHum = mob:FindFirstChildOfClass("Humanoid")
+            if mobPos and (not mobHum or mobHum.Health > 0) then
+                local lowerName = string.lower(mob.Name)
+                if string.find(lowerName, "stump snail", 1, true) and not State.TrainStumpSnail then
+                    table.insert(result.hazards, { pos = mobPos, radius = STUMP_SNAIL_AVOID_RADIUS })
+                elseif string.find(lowerName, "mondo chick", 1, true) and not State.KillMondo then
+                    table.insert(result.hazards, { pos = mobPos, radius = MONDO_CHICK_AVOID_RADIUS })
+                end
+            end
         end
     end
 
@@ -2273,6 +2298,10 @@ local function getBestToken(
 
     for _, child in ipairs(collectibles:GetChildren()) do
         if child:IsA("BasePart") and (State.HideTokens or child.Transparency < 0.8) then
+            -- Cap on duped token wait/focus: skip a link we already camped for SmileyWait seconds
+            if Engine._tokenLinkSkipPart == child and (Engine._tokenLinkSkipUntil or 0) > os.clock() then
+                continue
+            end
             local tokenPos = child.Position
             local distFromPlayer = (tokenPos - playerPos).Magnitude
             local distFromField = Vector3.new(tokenPos.X - fieldCenter.X, 0, tokenPos.Z - fieldCenter.Z).Magnitude
@@ -2311,7 +2340,7 @@ local function getBestToken(
                         score += 500
                     end
                     if isTokenLink and State.PrioritizeTokenLinks then
-                        score += 1000
+                        score += 2200
                     end
                     local tokenLabel = tostring(child:GetAttribute("TokenName") or child:GetAttribute("Name") or "")
                     local labelLower = string.lower(tokenLabel)
@@ -2595,6 +2624,11 @@ local function getFollowPlayerPosition(): Vector3?
     end
     local char = targetPlr.Character
     local targetHrp = char and char:FindFirstChild("HumanoidRootPart")
+    local targetHum = char and char:FindFirstChildOfClass("Humanoid")
+    -- Dead/respawning target: hold position instead of chasing a corpse, resumes on respawn
+    if targetHum and targetHum.Health <= 0 then
+        return nil
+    end
     if targetHrp and targetHrp:IsA("BasePart") then
         local fieldName = getNearestFieldName(targetHrp.Position)
         if fieldName and not isInSelectedList(State.FollowAllowedFields, fieldName) then
@@ -3028,13 +3062,22 @@ local function updateFacing(hrp: BasePart, fieldCenter: Vector3, particleScan: a
     local targetPos: Vector3? = nil
     if State.FaceCenter then
         targetPos = fieldCenter
-    elseif State.FaceBubbles or State.FaceFires or State.FaceBlooms then
+    elseif State.FaceBubbles or State.FaceFires or State.FaceBlooms or State.RefreshFlames then
+        local wantBubble = State.FaceBubbles == true
+        local wantFire = State.FaceFires == true or State.RefreshFlames == true
+        local wantBloom = State.FaceBlooms == true
         local bestDist = math.huge
         for _, pTarget in ipairs(particleScan.targets) do
-            local d = (pTarget.pos - hrp.Position).Magnitude
-            if d < bestDist then
-                bestDist = d
-                targetPos = pTarget.pos
+            local kind = pTarget.kind
+            local matches = (kind == "Bubble" and wantBubble)
+                or (kind == "Fire" and wantFire)
+                or (kind == "Bloom" and wantBloom)
+            if matches then
+                local d = (pTarget.pos - hrp.Position).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    targetPos = pTarget.pos
+                end
             end
         end
     end
@@ -3968,6 +4011,35 @@ local function usePortal(portalInst: Instance): boolean
     return ok
 end
 
+-- Commando Chick hides in a Shell / goes Invulnerable: reset once so it respawns
+local function tryRespawnForCommandoShell(hum: Humanoid): boolean
+    if not (State.KillCommando and State.RespawnWhenShell) then
+        return false
+    end
+    local monsters = Workspace:FindFirstChild("Monsters")
+    if not monsters then
+        return false
+    end
+    for _, mob in ipairs(monsters:GetChildren()) do
+        if string.find(string.lower(mob.Name), "commando", 1, true) then
+            local shelled = mob:FindFirstChild("Shell", true) ~= nil
+            local invulnerable = mob:GetAttribute("Invulnerable") == true
+            if shelled or invulnerable then
+                local now = os.clock()
+                if now - (Engine._lastShellRespawnAt or 0) >= COMMANDO_SHELL_RESPAWN_COOLDOWN then
+                    Engine._lastShellRespawnAt = now
+                    pcall(function()
+                        hum.Health = 0
+                    end)
+                    return true
+                end
+            end
+            break
+        end
+    end
+    return false
+end
+
 -- Auto-Farm Step (non-blocking dispatch from Heartbeat)
 local function stepAutoFarm()
     if (not State.AutoFarm and not State.RunWithoutAutofarm) or Engine._isRespawning then
@@ -4081,6 +4153,9 @@ local function stepAutoFarm()
 
     -- 2. Monster Combat Priority (paused during active sprout/mondo loot collection)
     if not sproutLootMode then
+        if tryRespawnForCommandoShell(hum) then
+            return
+        end
         local monsterTarget, monsterMethod = getTargetMonsterOffset()
         if monsterTarget then
             if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
@@ -4208,6 +4283,29 @@ local function stepAutoFarm()
                 bestParticlePos = pTarget.pos
                 bestParticleKind = pTarget.kind
             end
+        end
+    end
+
+    -- Duped token (Token Link) focus cap: camp it for at most SmileyWait seconds
+    if bestToken and bestToken.Parent then
+        local frontDecal = bestToken:FindFirstChild("FrontDecal")
+        local linkTexture = if frontDecal and frontDecal:IsA("Decal") then frontDecal.Texture else ""
+        if linkTexture == TOKEN_LINK_TEXTURE then
+            local nowFocus = os.clock()
+            local cap = tonumber(State.SmileyWait) or 2
+            local focus = Engine._tokenLinkFocus
+            if focus and focus.part == bestToken then
+                if nowFocus - focus.at >= cap then
+                    Engine._tokenLinkSkipPart = bestToken
+                    Engine._tokenLinkSkipUntil = nowFocus + cap
+                    Engine._tokenLinkFocus = nil
+                    bestToken = nil
+                end
+            else
+                Engine._tokenLinkFocus = { part = bestToken, at = nowFocus }
+            end
+        else
+            Engine._tokenLinkFocus = nil
         end
     end
 
@@ -4385,6 +4483,7 @@ end
 
 local lastToyAttempt = 0
 local TOY_TOGGLES = {
+    { key = "AutoGummyBeacon", toy = "Gummy Beacon" },
     { key = "AutoWealthClock", toy = "Wealth Clock" },
     { key = "AutoHoneystorm", toy = "Honeystorm" },
     { key = "AutoSproutSummoner", toy = "Sprout Summoner" },
@@ -4958,6 +5057,7 @@ flagToggle(FarmSettings, "Farm Under Clouds", "FarmUnderClouds", true)
 flagToggle(FarmSettings, "Farm Under Balloons", "FarmUnderBalloons", false)
 flagToggle(FarmSettings, "Ignore Honey Tokens", "IgnoreHoneyTokens", false)
 flagToggle(FarmSettings, "Ignore Treats", "IgnoreTreats", false)
+flagToggle(FarmSettings, "Prioritize Token Links", "PrioritizeTokenLinks", true)
 flagToggle(FarmSettings, "Farm Near Position", "FarmNearPosition", false)
 registerBound("FieldPosition", FarmSettings:AddDropdown({
     Title = "Field Position",
@@ -5620,6 +5720,7 @@ flagToggle(MiscToysSec, "Auto Sprout Summoner", "AutoSproutSummoner", false)
 flagToggle(MiscToysSec, "Auto Meteor Shower", "AutoMeteorShower", false)
 flagToggle(MiscToysSec, "Auto Sticker Stacker", "AutoStickerStacker", false)
 flagToggle(MiscToysSec, "Auto Delete Stickers", "AutoDeleteStickers", false)
+flagToggle(MiscToysSec, "Auto Gummy Beacon", "AutoGummyBeacon", false)
 local DapperSec = ToysTab:AddSection("Dapper Bear Shop", "right", true)
 flagToggle(DapperSec, "Auto Buy Beequips", "AutoBuyBeequips", false)
 flagToggle(DapperSec, "Auto Delete Beequips", "AutoDeleteBeequips", false)
@@ -5698,12 +5799,23 @@ local function sendDiscordWebhook(isTest)
         table.insert(labels, "H" .. tostring(i))
         table.insert(values, math.floor((buckets[i] or 0) / 1000))
     end
+    local function fmtEmbedHoney(n)
+        local v = math.max(0, tonumber(n) or 0)
+        if v >= 1e12 then
+            return string.format("%.1fT", v / 1e12)
+        elseif v >= 1e9 then
+            return string.format("%.1fB", v / 1e9)
+        elseif v >= 1e6 then
+            return string.format("%.1fM", v / 1e6)
+        end
+        return tostring(math.floor(v))
+    end
     local embed = {
         title = "Never V0.3 — Hourly Report (" .. who .. ")",
         color = 2706042,
         fields = {
-            { name = "Session Honey", value = tostring(math.floor(st.sessionHoney or 0)), inline = true },
-            { name = "Honey / Hour", value = tostring(math.floor(st.honeyPerHour or 0)), inline = true },
+            { name = "Session Honey", value = fmtEmbedHoney(st.sessionHoney), inline = true },
+            { name = "Honey / Hour", value = fmtEmbedHoney(st.honeyPerHour), inline = true },
             { name = "Field", value = tostring(State.SelectedField or "None"), inline = true },
         },
         footer = { text = "Never V0.3 | Uptime: " .. tostring(math.floor(st.uptimeSeconds or 0)) .. "s" },
@@ -5896,6 +6008,18 @@ local function saveConfigStore()
     end
 end
 
+local function normalizeConfigName(name)
+    if type(name) ~= "string" then
+        return ""
+    end
+    local cleaned = string.gsub(name, "^%s+", "")
+    cleaned = string.gsub(cleaned, "%s+$", "")
+    cleaned = cleaned:match("([^/\\]+)$") or cleaned:gsub("^.*[/\\]", "")
+    cleaned = string.gsub(cleaned, "^%s+", "")
+    cleaned = string.gsub(cleaned, "%s+$", "")
+    return cleaned
+end
+
 local function loadConfigStore()
     local data = readConfigFile(CONFIG_FILE)
     local migrated = false
@@ -5906,8 +6030,29 @@ local function loadConfigStore()
     if not data then
         return
     end
-    configs = type(data.configs) == "table" and data.configs or {}
+    local rawConfigs = type(data.configs) == "table" and data.configs or {}
+    configs = {}
+    for rawName, cfg in pairs(rawConfigs) do
+        local cleanName = normalizeConfigName(rawName)
+        if cleanName ~= "" and type(cfg) == "table" then
+            if cleanName ~= rawName then
+                migrated = true
+            end
+            if rawName == cleanName or configs[cleanName] == nil then
+                configs[cleanName] = cfg
+            end
+        else
+            migrated = true
+        end
+    end
     configMeta = type(data.meta) == "table" and data.meta or {}
+    if type(configMeta.selected) == "string" then
+        local cleanSelected = normalizeConfigName(configMeta.selected)
+        if cleanSelected ~= configMeta.selected then
+            configMeta.selected = cleanSelected ~= "" and cleanSelected or nil
+            migrated = true
+        end
+    end
     if migrated then
         saveConfigStore()
     end
@@ -5939,9 +6084,14 @@ local function snapshotState()
 end
 
 local function configNameList()
+    local seen = {}
     local names = {}
-    for name in pairs(configs) do
-        table.insert(names, name)
+    for rawName in pairs(configs) do
+        local name = normalizeConfigName(rawName)
+        if name ~= "" and not seen[name] then
+            seen[name] = true
+            table.insert(names, name)
+        end
     end
     table.sort(names)
     if #names == 0 then
@@ -5957,8 +6107,8 @@ if next(configs) == nil then
     saveConfigStore()
 end
 
-local selectedConfig = configMeta.selected
-if type(selectedConfig) ~= "string" or (configs[selectedConfig] == nil and selectedConfig ~= "Preset 1") then
+local selectedConfig = normalizeConfigName(configMeta.selected)
+if selectedConfig == "" or (configs[selectedConfig] == nil and selectedConfig ~= "Preset 1") then
     selectedConfig = configNameList()[1]
 end
 configMeta.selected = selectedConfig
@@ -5969,8 +6119,12 @@ local ConfigPicker = Settings:AddDropdown({
     Default = selectedConfig,
     Icons = false,
     Callback = function(name)
-        selectedConfig = name
-        configMeta.selected = name
+        local cleanName = normalizeConfigName(name)
+        if cleanName == "" then
+            return
+        end
+        selectedConfig = cleanName
+        configMeta.selected = cleanName
         saveConfigStore()
     end,
 })
@@ -5988,13 +6142,14 @@ Settings:AddTextBox({
     Title = "Rename Config",
     Default = "",
     Callback = function(value)
-        local newName = string.gsub(tostring(value or ""), "^%s+", "")
-        newName = string.gsub(newName, "%s+$", "")
+        local newName = normalizeConfigName(value)
         if newName == "" or configs[selectedConfig] == nil then
             return
         end
         configs[newName] = configs[selectedConfig]
-        configs[selectedConfig] = nil
+        if newName ~= selectedConfig then
+            configs[selectedConfig] = nil
+        end
         selectedConfig = newName
         configMeta.selected = newName
         ConfigPicker:Refresh(configNameList(), selectedConfig)
@@ -6082,9 +6237,12 @@ Settings:AddDropdown({
     Default = "Default",
     Icons = false,
     Callback = function(template)
-        local name = newConfigName
+        local name = normalizeConfigName(newConfigName)
         if name == "" then
-            name = template
+            name = normalizeConfigName(template)
+        end
+        if name == "" then
+            name = "Default"
         end
         configs[name] = snapshotState()
         selectedConfig = name
