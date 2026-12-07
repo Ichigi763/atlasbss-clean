@@ -2078,7 +2078,7 @@ local function getBestToken(
     local bestScore = -math.huge
 
     for _, child in ipairs(collectibles:GetChildren()) do
-        if child:IsA("BasePart") and child.Transparency < 0.8 then
+        if child:IsA("BasePart") and (State.HideTokens or child.Transparency < 0.8) then
             local tokenPos = child.Position
             local distFromPlayer = (tokenPos - playerPos).Magnitude
             local distFromField = Vector3.new(tokenPos.X - fieldCenter.X, 0, tokenPos.Z - fieldCenter.Z).Magnitude
@@ -2180,6 +2180,10 @@ local SPROUT_RARITY_RANK: { [string]: number } = {
 }
 
 local function getPlayerBeeCount(): number
+    local now = os.clock()
+    if Engine._cachedBeeCount and (now - (Engine._cachedBeeCountAt or 0)) < 10 then
+        return Engine._cachedBeeCount
+    end
     local honeycombs = Workspace:FindFirstChild("Honeycombs")
     if honeycombs and LocalPlayer then
         for _, hive in ipairs(honeycombs:GetChildren()) do
@@ -2195,13 +2199,15 @@ local function getPlayerBeeCount(): number
                         end
                     end
                     if count > 0 then
+                        Engine._cachedBeeCount = count
+                        Engine._cachedBeeCountAt = now
                         return count
                     end
                 end
             end
         end
     end
-    return 50
+    return Engine._cachedBeeCount or 50
 end
 
 local function isFieldUnlocked(fieldName: string): boolean
@@ -2232,6 +2238,22 @@ local function getSproutRarity(sprout: Instance): string
     return "Basic"
 end
 
+local function isSproutRarityAllowed(rarity: string): boolean
+    local list = State.SproutRarity
+    if type(list) ~= "table" or #list == 0 then
+        return true
+    end
+    local rank = SPROUT_RARITY_RANK[rarity] or 1
+    for _, v in ipairs(list) do
+        if v == rarity then
+            return true
+        elseif v == "Epic+" and rank >= (SPROUT_RARITY_RANK.Epic or 4) then
+            return true
+        end
+    end
+    return false
+end
+
 local function getActiveSproutInfo(): (Vector3?, string?)
     if not State.FarmSprouts then
         return nil, nil
@@ -2252,7 +2274,7 @@ local function getActiveSproutInfo(): (Vector3?, string?)
             local allowed = not fieldName or (isFieldUnlocked(fieldName) and isInSelectedList(State.SproutAllowedFields, fieldName))
             if allowed then
                 local rarity = getSproutRarity(sprout)
-                if isInSelectedList(State.SproutRarity, rarity) then
+                if isSproutRarityAllowed(rarity) then
                     local rank = SPROUT_RARITY_RANK[rarity] or 1
                     if rank > bestRank then
                         bestRank = rank
@@ -2694,10 +2716,15 @@ local function getMondoTarget(): (CFrame?, boolean)
         end
     end
 
+    local okTime, srvTime = pcall(function()
+        return Workspace:GetServerTimeNow()
+    end)
+    local unixNow = if okTime and type(srvTime) == "number" and srvTime > 0 then math.floor(srvTime) else os.time()
+
     local now = os.clock()
     if mondoAlivePos then
         Engine._lastMondoSeenAt = now
-        local secIntoHour = os.time() % 3600
+        local secIntoHour = unixNow % 3600
         local killAtSec = (tonumber(State.MondoKillAtMinutes) or 15) * 60
         if State.KillMondo and secIntoHour <= killAtSec then
             return CFrame.new(mondoAlivePos + Vector3.new(0, 14, 10)), false
@@ -2714,7 +2741,7 @@ local function getMondoTarget(): (CFrame?, boolean)
     end
 
     if State.PrepareMondo then
-        local secIntoHour = os.time() % 3600
+        local secIntoHour = unixNow % 3600
         local secUntilSpawn = (3600 - secIntoHour) % 3600
         local prepSec = tonumber(State.MondoPrepareSeconds) or 20
         if secUntilSpawn <= prepSec then
@@ -2729,7 +2756,8 @@ local function isSpawnerReady(spawner: Instance): boolean
     for _, desc in ipairs(spawner:GetDescendants()) do
         if desc:IsA("TextLabel") and desc.Visible then
             local txt = desc.Text or ""
-            if string.find(txt, ":", 1, true) or string.match(txt, "%d") then
+            local lower = string.lower(txt)
+            if string.match(txt, "%d+:%d+") or string.find(lower, "respawn", 1, true) or string.find(lower, "cooldown", 1, true) then
                 return false
             end
         end
@@ -2742,7 +2770,6 @@ local function getTargetMonsterOffset(): CFrame?
     local checks: { { enabled: boolean, keyword: string, spawnerKey: string, offset: Vector3 } } = {
         { enabled = State.KillVicious, keyword = "vicious", spawnerKey = "", offset = Vector3.new(0, 14, 10) },
         { enabled = State.KillWindy, keyword = "windy", spawnerKey = "", offset = Vector3.new(0, 12, 12) },
-        { enabled = State.KillMondo, keyword = "mondo", spawnerKey = "", offset = Vector3.new(0, 14, 10) },
         { enabled = State.KillCommando, keyword = "commando", spawnerKey = "commando", offset = Vector3.new(0, 10, 12) },
         { enabled = State.KillCrab, keyword = "coconut crab", spawnerKey = "coconutcrab", offset = Vector3.new(0, 18, 16) },
         { enabled = State.KillTunnelBear, keyword = "tunnel bear", spawnerKey = "tunnelbear", offset = Vector3.new(0, 12, 14) },
@@ -2799,7 +2826,7 @@ local function getTargetMonsterOffset(): CFrame?
 end
 
 local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
-    if not State.AvoidViciousSpikes then
+    if not State.AvoidViciousSpikes or Engine._isMoving or hum.PlatformStand or hum.FloorMaterial == Enum.Material.Air then
         return
     end
     local now = os.clock()
@@ -2818,6 +2845,7 @@ local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
                 Engine._lastMobJumpAt = now
                 pcall(function()
                     hum.Jump = true
+                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
                 end)
                 return
             end
@@ -3034,12 +3062,30 @@ local function triggerAutoDig()
     local hum = getHumanoid(char)
     if char and hum and not char:FindFirstChildOfClass("Tool") and (now - (Engine._lastEquipAt or 0) >= 1.0) then
         local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
-        local bpTool = bp and bp:FindFirstChildOfClass("Tool")
-        if bpTool then
-            Engine._lastEquipAt = now
-            pcall(function()
-                hum:EquipTool(bpTool)
-            end)
+        if bp then
+            local chosenTool: Tool? = nil
+            for _, item in ipairs(bp:GetChildren()) do
+                if item:IsA("Tool") then
+                    local lower = string.lower(item.Name)
+                    local isConsumable = string.find(lower, "sprinkler", 1, true)
+                        or string.find(lower, "bean", 1, true)
+                        or string.find(lower, "planter", 1, true)
+                        or string.find(lower, "glider", 1, true)
+                        or string.find(lower, "stinger", 1, true)
+                        or string.find(lower, "gumdrop", 1, true)
+                        or string.find(lower, "coconut", 1, true)
+                    if not isConsumable then
+                        chosenTool = item
+                        break
+                    end
+                end
+            end
+            if chosenTool then
+                Engine._lastEquipAt = now
+                pcall(function()
+                    hum:EquipTool(chosenTool)
+                end)
+            end
         end
     end
 
@@ -3296,6 +3342,9 @@ local function stepAutoFarm()
 
     stepAvoidMobsJump(hrp, hum)
 
+    -- Keep Mondo death detection active even while moving
+    local mondoTarget, mondoLoot = getMondoTarget()
+
     -- 1. Auto-Convert Priority
     if stepAutoConvert(hrp) then
         return
@@ -3332,7 +3381,6 @@ local function stepAutoFarm()
     local sproutLootMode = false
     local nowClock = os.clock()
     local sproutPos, sproutField = getActiveSproutInfo()
-    local mondoTarget, mondoLoot = getMondoTarget()
     if sproutPos then
         if sproutField then
             fieldName = sproutField
@@ -3386,14 +3434,16 @@ local function stepAutoFarm()
     local particleScan = updateAndClassifyParticles(fieldCFrame.Position, fieldSize)
     updateFacing(hrp, fieldCFrame.Position, particleScan)
 
-    -- 2. Monster Combat Priority
-    local monsterTarget = getTargetMonsterOffset()
-    if monsterTarget then
-        if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
-            if (hrp.Position - monsterTarget.Position).Magnitude > 6 then
-                dispatchMove(monsterTarget)
+    -- 2. Monster Combat Priority (paused during active sprout/mondo loot collection)
+    if not sproutLootMode then
+        local monsterTarget = getTargetMonsterOffset()
+        if monsterTarget then
+            if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
+                if (hrp.Position - monsterTarget.Position).Magnitude > 6 then
+                    dispatchMove(monsterTarget)
+                end
+                return
             end
-            return
         end
     end
 
