@@ -1399,6 +1399,7 @@ local State = {
 
     -- Particle Farming
     FarmBubbles = false,
+    FarmLeaves = false,
     FarmMarks = false,
     FarmPrecise = false,
     FarmFuzzBombs = false,
@@ -1512,7 +1513,7 @@ local STUMP_SNAIL_AVOID_RADIUS = 22
 local MONDO_CHICK_AVOID_RADIUS = 26
 local COMMANDO_SHELL_RESPAWN_COOLDOWN = 15
 local DIG_INTERVAL = 0.12
-local WANDER_INTERVAL = 1.5
+local WANDER_INTERVAL = 0.25
 local HIVE_TOGGLE_COOLDOWN = 2.5
 local PRECISE_SWEEP_COOLDOWN = 2.0
 local PUFF_PRIORITY_THROTTLE = 0.75
@@ -2200,6 +2201,10 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
             elseif string.find(string.lower(name), "bloom", 1, true) and inFieldBounds then
                 if State.FarmBlooms then
                     table.insert(result.targets, { pos = pos, priority = 1150, kind = "Bloom" })
+                end
+            elseif string.find(string.lower(name), "leaf", 1, true) and inFieldBounds then
+                if State.FarmLeaves then
+                    table.insert(result.targets, { pos = pos, priority = 645, kind = "Leaf" })
                 end
             elseif string.find(name, "Cloud", 1, true) and inFieldBounds then
                 if State.FarmUnderClouds then
@@ -5055,6 +5060,7 @@ flagToggle(FarmSettings, "Auto Gummy Star", "AutoGummyStar", true)
 flagToggle(FarmSettings, "Farm Blooms", "FarmBlooms", false)
 flagToggle(FarmSettings, "Farm Petals", "FarmPetals", true)
 flagToggle(FarmSettings, "Farm Bubbles", "FarmBubbles", false)
+flagToggle(FarmSettings, "Farm Leaves", "FarmLeaves", false)
 flagToggle(FarmSettings, "Farm Coconuts", "FarmCoconuts", true)
 flagToggle(FarmSettings, "Farm Combo Coconuts", "FarmComboCoconuts", true, "Prioritizes combo coconuts when active.")
 registerBound("MaxComboAmount", FarmSettings:AddSlider({
