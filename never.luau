@@ -5772,6 +5772,135 @@ local WebhookTab = Window:AddTab("Webhook", "⚑")
 local WebhookSec = WebhookTab:AddSection("Webhook Settings", "left", true)
 local WebhookGraphSec = WebhookTab:AddSection("Hourly Graph (Natro Style)", "right", true)
 
+local ITEM_CATEGORIES = {
+    Eggs = { "RoyalJelly", "BasicEgg", "SilverEgg", "GoldEgg", "DiamondEgg", "MythicEgg", "StarEgg", "GiftedSilverEgg", "GiftedGoldEgg", "GiftedDiamondEgg", "GiftedMythicEgg" },
+    Treats = { "Treat", "SunflowerSeed", "Strawberry", "Blueberry", "Pineapple", "Bitterberry", "Neonberry", "MoonCharm", "GingerbreadBear", "AgedGingerbreadBear" },
+    Waxes = { "SoftWax", "HardWax", "SwirledWax", "CausticWax", "Turpentine" },
+    Rares = { "RedExtract", "BlueExtract", "Glitter", "Glue", "Oil", "Enzymes", "TropicalDrink", "PurplePotion", "SuperSmoothie", "MagicBean", "FestiveBean", "LoadedDice", "SmoothDice", "StarJelly", "Box-o-Frogs", "NightBell" },
+    Others = { "Ticket", "Gumdrops", "FieldDice", "Honeysuckle", "Whirligig", "Micro-Converter", "Stinger", "Coconut", "CloudVial", "AntPass", "RoboPass" },
+}
+local ITEM_DISPLAY_NAMES = {
+    RoyalJelly = "Royal Jelly", BasicEgg = "Basic Egg", SilverEgg = "Silver Egg", GoldEgg = "Gold Egg",
+    DiamondEgg = "Diamond Egg", MythicEgg = "Mythic Egg", StarEgg = "Star Egg",
+    SunflowerSeed = "Sunflower Seed", MoonCharm = "Moon Charm", GingerbreadBear = "Gingerbread Bear",
+    SoftWax = "Soft Wax", HardWax = "Hard Wax", SwirledWax = "Swirled Wax", CausticWax = "Caustic Wax",
+    RedExtract = "Red Extract", BlueExtract = "Blue Extract", TropicalDrink = "Tropical Drink",
+    PurplePotion = "Purple Potion", SuperSmoothie = "Super Smoothie", MagicBean = "Magic Bean",
+    FestiveBean = "Festive Bean", LoadedDice = "Loaded Dice", SmoothDice = "Smooth Dice",
+    StarJelly = "Star Jelly", FieldDice = "Field Dice", CloudVial = "Cloud Vial",
+    AntPass = "Ant Pass", RoboPass = "Robo Pass", NightBell = "Night Bell",
+}
+local sessionStartEggs = nil
+
+local function getCurrentEggsSnapshot()
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local retrieve = events and events:FindFirstChild("RetrievePlayerStats")
+    if not retrieve or not retrieve:IsA("RemoteFunction") then
+        return nil
+    end
+    local ok, stats = pcall(function()
+        return retrieve:InvokeServer()
+    end)
+    if not ok or type(stats) ~= "table" or type(stats.Eggs) ~= "table" then
+        return nil
+    end
+    local copy = {}
+    for k, v in pairs(stats.Eggs) do
+        if type(v) == "number" then
+            copy[k] = v
+        end
+    end
+    return copy
+end
+
+task.spawn(function()
+    sessionStartEggs = getCurrentEggsSnapshot()
+end)
+
+local function buildItemsDiffBlock()
+    local current = getCurrentEggsSnapshot()
+    if not current then
+        return "```\nNo item data yet\n```"
+    end
+    if not sessionStartEggs then
+        sessionStartEggs = current
+    end
+    local sections = {}
+    for _, catName in ipairs({ "Eggs", "Treats", "Waxes", "Rares", "Others" }) do
+        local lines = {}
+        for _, key in ipairs(ITEM_CATEGORIES[catName]) do
+            local diff = (current[key] or 0) - (sessionStartEggs[key] or 0)
+            if diff ~= 0 then
+                table.insert(lines, (ITEM_DISPLAY_NAMES[key] or key) .. ": " .. tostring(diff))
+            end
+        end
+        if #lines > 0 then
+            table.sort(lines)
+            table.insert(sections, catName .. ":\n" .. table.concat(lines, "\n"))
+        end
+    end
+    if #sections == 0 then
+        return "```\nNo item changes yet\n```"
+    end
+    return "```\n" .. table.concat(sections, "\n\n") .. "\n```"
+end
+
+local function getBalloonInfoText()
+    local blessing = 0
+    local balloonPollen = 0
+    local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    if sg then
+        for _, desc in ipairs(sg:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible and type(desc.Text) == "string" then
+                local b = string.match(desc.Text, "Balloon Blessing:%s*x?(%d+)")
+                if b then
+                    blessing = tonumber(b) or blessing
+                end
+            end
+        end
+    end
+    local balloons = Workspace:FindFirstChild("Balloons")
+    local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
+    if hiveBalloons and LocalPlayer then
+        for _, b in ipairs(hiveBalloons:GetChildren()) do
+            local owner = b:FindFirstChild("Owner")
+            if owner and owner:IsA("ObjectValue") and owner.Value == LocalPlayer then
+                local pVal = b:FindFirstChild("Pollen") or b:FindFirstChild("Value")
+                if pVal and (pVal:IsA("NumberValue") or pVal:IsA("IntValue")) then
+                    balloonPollen = pVal.Value
+                end
+            end
+        end
+    end
+    return "Pollen: " .. tostring(math.floor(balloonPollen)) .. "\nBlessing: x" .. tostring(blessing)
+end
+
+local function getNectarsText()
+    local lines = {}
+    local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local nectars = { "Comforting", "Refreshing", "Satisfying", "Motivating", "Invigorating" }
+    if sg then
+        for _, desc in ipairs(sg:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible and type(desc.Text) == "string" then
+                for _, nec in ipairs(nectars) do
+                    if string.find(desc.Text, nec, 1, true) then
+                        local t = string.match(desc.Text, "(%d+:%d+:%d+)") or string.match(desc.Text, "(%d+:%d+)")
+                        if t then
+                            table.insert(lines, nec .. ": " .. t)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if #lines == 0 then
+        return "None"
+    end
+    return table.concat(lines, "\n")
+end
+
 local function sendDiscordWebhook(isTest)
     local url = tostring(State.WebhookUrl or "")
     if url == "" or not string.find(url, "https://", 1, true) then
@@ -5791,36 +5920,52 @@ local function sendDiscordWebhook(isTest)
     end
     local st = NeverEngine:GetStats()
     local who = State.AnonymousMode and "Anonymous" or (LocalPlayer and LocalPlayer.Name or "Player")
-    local labels = {}
-    local values = {}
-    local buckets = st.hourlyBuckets or {}
-    local count = math.max(1, #buckets)
-    for i = 1, count do
-        table.insert(labels, "H" .. tostring(i))
-        table.insert(values, math.floor((buckets[i] or 0) / 1000))
-    end
     local function fmtEmbedHoney(n)
         local v = math.max(0, tonumber(n) or 0)
         if v >= 1e12 then
-            return string.format("%.1fT", v / 1e12)
+            return string.format("%.2fT", v / 1e12)
         elseif v >= 1e9 then
-            return string.format("%.1fB", v / 1e9)
+            return string.format("%.2fB", v / 1e9)
         elseif v >= 1e6 then
-            return string.format("%.1fM", v / 1e6)
+            return string.format("%.2fM", v / 1e6)
         end
         return tostring(math.floor(v))
     end
+    local function fmtClock(sec)
+        local s = math.max(0, math.floor(tonumber(sec) or 0))
+        return string.format("%02d:%02d:%02d", math.floor(s / 3600), math.floor((s % 3600) / 60), s % 60)
+    end
+    local cs = LocalPlayer and LocalPlayer:FindFirstChild("CoreStats")
+    local curHoney = cs and cs:FindFirstChild("Honey") and cs.Honey.Value or 0
+    local curPollen = cs and cs:FindFirstChild("Pollen") and cs.Pollen.Value or 0
+    local curCap = cs and cs:FindFirstChild("Capacity") and cs.Capacity.Value or 0
+    local execName = (type(identifyexecutor) == "function" and select(1, identifyexecutor())) or who
+
     local embed = {
-        title = "Never V0.3 — Hourly Report (" .. who .. ")",
+        title = "Honey Update - " .. tostring(execName),
         color = 2706042,
         fields = {
-            { name = "Session Honey", value = fmtEmbedHoney(st.sessionHoney), inline = true },
-            { name = "Honey / Hour", value = fmtEmbedHoney(st.honeyPerHour), inline = true },
-            { name = "Field", value = tostring(State.SelectedField or "None"), inline = true },
+            { name = "Honey Per Hour:", value = fmtEmbedHoney(st.honeyPerHour), inline = true },
+            { name = "Session Honey:", value = fmtEmbedHoney(st.sessionHoney), inline = true },
+            { name = "Uptime:", value = fmtClock(st.uptimeSeconds), inline = true },
+            { name = "Nectars:", value = getNectarsText(), inline = true },
+            { name = "Field:", value = tostring(State.SelectedField or "None"), inline = true },
+            { name = "Balloon:", value = getBalloonInfoText(), inline = true },
+            { name = "Items:", value = buildItemsDiffBlock(), inline = false },
         },
-        footer = { text = "Never V0.3 | Uptime: " .. tostring(math.floor(st.uptimeSeconds or 0)) .. "s" },
+        footer = {
+            text = "Honey: " .. fmtEmbedHoney(curHoney) .. " | Pollen: " .. fmtEmbedHoney(curPollen) .. "/" .. fmtEmbedHoney(curCap),
+        },
     }
-    if State.WebhookHourlyGraph ~= false then
+    if State.WebhookHourlyGraph == true then
+        local labels = {}
+        local values = {}
+        local buckets = st.hourlyBuckets or {}
+        local count = math.max(1, #buckets)
+        for i = 1, count do
+            table.insert(labels, "H" .. tostring(i))
+            table.insert(values, math.floor((buckets[i] or 0) / 1000))
+        end
         local chartCfg = {
             type = "bar",
             data = {
