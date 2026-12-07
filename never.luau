@@ -1128,7 +1128,7 @@ function NeverUI:CreateWindow(options)
 				local options = cfg.Options or {}
 				local value = cfg.Default or options[1] or ""
 				local showValue = cfg.ShowValue ~= false
-				local icons = cfg.Icons or FIELD_ICONS
+				local icons = if cfg.Icons == false then nil else (cfg.Icons or FIELD_ICONS)
 				local data = { _value = value, _options = options }
 				local frameWidth = tonumber(cfg.Width) or 200
 				local listHeight = math.min(#options * 20, 200)
@@ -1189,17 +1189,23 @@ function NeverUI:CreateWindow(options)
 					TextColor3 = C.Muted,
 					TextSize = 13,
 					TextXAlignment = Enum.TextXAlignment.Left,
+					TextTruncate = Enum.TextTruncate.AtEnd,
 				}, frame)
 				corner(button, 4)
 
-				create("ImageLabel", {
+				local indicator = create("TextLabel", {
 					Name = "Indicator",
-					Position = UDim2.new(1, -20, 0, 3),
-					Size = UDim2.fromOffset(15, 15),
+					Position = UDim2.new(1, -20, 0, 0),
+					Size = UDim2.fromOffset(16, 20),
 					BackgroundTransparency = 1,
-					Image = CHEVRON,
-					ImageColor3 = Color3.new(1, 1, 1),
-					Rotation = -90,
+					Font = Enum.Font.GothamBold,
+					Text = "▼",
+					TextColor3 = C.Muted,
+					TextSize = 10,
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					Rotation = 0,
+					ZIndex = 2,
 				}, button)
 
 				local boxFrame = create("Frame", {
@@ -1232,6 +1238,7 @@ function NeverUI:CreateWindow(options)
 				local function setOpen(open)
 					isOpen = open == true
 					boxFrame.Visible = isOpen
+					indicator.Rotation = isOpen and 180 or 0
 					TweenService:Create(frame, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {
 						Size = UDim2.new(0, frameWidth, 0, isOpen and (24 + listHeight) or 20),
 					}):Play()
@@ -2008,6 +2015,7 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
     local hum = getHumanoid(char)
     local hrp = getRootPart(char)
     if not char or not hum or not hrp then
+        self._isMoving = false
         return false
     end
 
@@ -2459,6 +2467,9 @@ local function isInSelectedList(list: any, item: string): boolean
     return false
 end
 
+local getNearestFieldName: (pos: Vector3) -> string?
+local isFieldUnlocked: (fieldName: string) -> boolean
+
 local function getBestToken(
     fieldCenter: Vector3,
     fieldSize: Vector3,
@@ -2590,7 +2601,7 @@ local function getBestToken(
 end
 
 -- World Objectives: Sprouts, Hidden Stickers, Monsters
-local function getNearestFieldName(pos: Vector3): string?
+getNearestFieldName = function(pos: Vector3): string?
     local nearestField: string? = nil
     local nearestDist = math.huge
     for fieldName, cf in pairs(FIELD_FALLBACKS) do
@@ -2646,7 +2657,7 @@ local function getPlayerBeeCount(): number
     return Engine._cachedBeeCount or 50
 end
 
-local function isFieldUnlocked(fieldName: string): boolean
+isFieldUnlocked = function(fieldName: string): boolean
     local req = FIELD_BEE_REQ[fieldName] or 0
     if req <= 0 then
         return true
@@ -2716,6 +2727,11 @@ local function getQuestTargetField(): string?
     if now - (Engine._questCacheAt or 0) >= QUEST_REFRESH_INTERVAL and not Engine._questRefreshing then
         Engine._questCacheAt = now
         Engine._questRefreshing = true
+        task.delay(6, function()
+            if Engine._questRefreshing and (os.clock() - (Engine._questCacheAt or 0)) >= 5.5 then
+                Engine._questRefreshing = false
+            end
+        end)
         task.spawn(function()
             local events = ReplicatedStorage:FindFirstChild("Events")
             local retrieve = events and events:FindFirstChild("RetrievePlayerStats")
@@ -3462,8 +3478,8 @@ local function getMondoTarget(): (CFrame?, boolean)
 
     local now = os.clock()
     if mondoAlivePos then
+        Engine._lastMondoSeenAt = now
         if State.KillMondo then
-            Engine._lastMondoSeenAt = now
             local secIntoHour = unixNow % 3600
             local killAtSec = (tonumber(State.MondoKillAtMinutes) or 15) * 60
             if secIntoHour <= killAtSec then
@@ -3665,13 +3681,13 @@ local function getTargetMonsterOffset(hrpPos: Vector3?): (CFrame?, string?, bool
         Engine._activeCombatMob = nil
         local kw = dead.keyword
         if kw == "coconut crab" then
-            Engine._bossLoot = { pos = dead.pos, radius = 65, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
+            Engine._bossLoot = { pos = dead.pos, radius = 65, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
         elseif kw == "tunnel bear" then
-            Engine._bossLoot = { pos = dead.pos, radius = 90, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
+            Engine._bossLoot = { pos = dead.pos, radius = 90, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
         elseif kw == "king beetle" or kw == "commando" then
-            Engine._bossLoot = { pos = dead.pos, radius = 55, untilAt = now + 10, prioTokenLink = false, noTokenLink = false }
+            Engine._bossLoot = { pos = dead.pos, radius = 55, killedAt = now, untilAt = now + 10, prioTokenLink = false, noTokenLink = false }
         elseif kw ~= "stump snail" then
-            Engine._bossLoot = { pos = dead.pos, radius = 45, untilAt = now + 6, prioTokenLink = false, noTokenLink = false }
+            Engine._bossLoot = { pos = dead.pos, radius = 45, killedAt = now, untilAt = now + 6, prioTokenLink = false, noTokenLink = false }
         end
     end
 
@@ -4642,7 +4658,7 @@ local function stepAutoFarm()
 
     -- 6. Collect best Token or Particle Target inside field (or global FastTweenToRares)
     local bestToken, tokenScore = getBestToken(fieldCFrame.Position, fieldSize, hrp.Position, particleScan.hazards, sproutLootMode, activeBossLoot)
-    if activeBossLoot and State.LootOnlyIfDropped ~= false and not bestToken then
+    if activeBossLoot and State.LootOnlyIfDropped ~= false and not bestToken and (nowClock - (activeBossLoot.killedAt or nowClock)) >= 2.5 then
         Engine._bossLoot = nil
         Engine._mondoLootUntil = 0
         return
@@ -4882,7 +4898,7 @@ local TOY_TOGGLES = {
 
 local function stepToys()
     -- GatherInterrupt off means toys wait for a quiet moment instead of cutting the gather
-    if not State.GatherInterrupt and (Engine._isMoving or Engine._converting) then
+    if State.ToysGatherInterrupt == false and (Engine._isMoving or Engine._converting) then
         return
     end
     local now = os.clock()
@@ -4980,10 +4996,16 @@ function Engine:Stop()
     self._converting = false
 
     self:CancelMovement()
+    destroyFlyConstraints()
     updateSafeZones(false)
 
     table.clear(self._trackedSpikes)
     table.clear(self._lingeringSpikes)
+    table.clear(self._collectedTokens)
+    self._activeCombatMob = nil
+    self._bossLoot = nil
+    self._questRefreshing = false
+    self._tokenLinkSkipPart = nil
 
     local hum = getHumanoid()
     if hum and self._defaultWalkSpeed then
@@ -5418,7 +5440,6 @@ registerBound("SmileyWait", FarmSettings:AddSlider({
 flagToggle(FarmSettings, "Farm Fires", "FarmFires", false)
 flagToggle(FarmSettings, "Farm Fireflies", "FarmFireflies", false)
 flagToggle(FarmSettings, "Farm Fuzz Bombs", "FarmFuzzBombs", false)
-flagToggle(FarmSettings, "Farm Leaves", "FarmLeaves", false)
 flagToggle(FarmSettings, "Farm Marks", "FarmMarks", false)
 flagToggle(FarmSettings, "Farm Meteor Showers", "FarmMeteorShowers", false)
 flagToggle(FarmSettings, "Farm Precise", "FarmPrecise", true)
@@ -5764,6 +5785,7 @@ registerBound("PuffPriorityFields", Puffshrooms:AddDropdown({
     Title = "Priority Fields",
     Options = ATLAS_FIELDS,
     Width = 200,
+    Multi = true,
     ShowValue = false,
     Callback = function(val)
         State.PuffPriorityFields = val
@@ -6177,7 +6199,7 @@ local ITEM_DISPLAY_NAMES = {
 local sessionStartEggs = nil
 
 local function getCurrentEggsSnapshot()
-    local events = ReplicatedStorage:FindFirstChild("Events")
+    local events = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
     local retrieve = events and events:FindFirstChild("RetrievePlayerStats")
     if not retrieve or not retrieve:IsA("RemoteFunction") then
         return nil
@@ -6244,7 +6266,7 @@ local function getBalloonInfoText()
             end
         end
     end
-    local balloons = Workspace:FindFirstChild("Balloons")
+    local balloons = game:GetService("Workspace"):FindFirstChild("Balloons")
     local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
     if hiveBalloons and LocalPlayer then
         for _, b in ipairs(hiveBalloons:GetChildren()) do
@@ -6425,6 +6447,7 @@ local HourlyGraphLabels = {
 local ConfigTab = Window:AddTab("Config", "⚙")
 
 local Movement = ConfigTab:AddSection("Movement", "left", true)
+local MultiplierSlider, TweenSlider
 registerBound("MovementMode", Movement:AddDropdown({
     Title = "Movement",
     Options = { "Tween", "Walk" },
@@ -6465,7 +6488,7 @@ registerBound("WalkSpeed", Movement:AddSlider({
         State.WalkSpeed = val
     end,
 }))
-local MultiplierSlider = registerBound("WalkSpeedMultiplier", Movement:AddSlider({
+local MultiplierSlider_unused = registerBound("WalkSpeedMultiplier", Movement:AddSlider({
     Title = "Walk Speed Multiplier",
     Min = 1,
     Max = 3,
@@ -6475,8 +6498,9 @@ local MultiplierSlider = registerBound("WalkSpeedMultiplier", Movement:AddSlider
         State.WalkSpeedMultiplier = val
     end,
 }))
+MultiplierSlider = MultiplierSlider_unused
 MultiplierSlider:SetVisible(false)
-local TweenSlider = registerBound("TweenSpeed", Movement:AddSlider({
+local TweenSlider_unused = registerBound("TweenSpeed", Movement:AddSlider({
     Title = "Tween Speed",
     Min = 1,
     Max = 15,
@@ -6488,6 +6512,7 @@ local TweenSlider = registerBound("TweenSpeed", Movement:AddSlider({
 }), nil, function(v)
     return (tonumber(v) or 60) / 10
 end)
+TweenSlider = TweenSlider_unused
 TweenSlider:SetVisible(false)
 Movement:AddLabel("Speeds above 70 and 8 are not recommended")
 Movement:AddLabel("If your character is sliding or stuck on ledges change it")
@@ -7073,8 +7098,11 @@ local RARE_ITEM_ICONS = {
     ["Swirled Wax"] = "rbxassetid://8277781688",
     ["Cloud Vial"] = "rbxassetid://3036899811",
     ["Diamond Egg"] = "rbxassetid://1471850677",
+    ["Gifted Diamond Egg"] = "rbxassetid://1471850677",
     ["Gold Egg"] = "rbxassetid://1471849394",
+    ["Gifted Gold Egg"] = "rbxassetid://1471849394",
     ["Mythic Egg"] = "rbxassetid://4520739302",
+    ["Gifted Mythic Egg"] = "rbxassetid://4520739302",
     ["Star Egg"] = "rbxassetid://2007771339",
     ["Star Jelly"] = "rbxassetid://2319943273",
     ["Star Treat"] = "rbxassetid://2028574353",
@@ -7224,7 +7252,7 @@ task.spawn(function()
             local intervalSec = math.max(1, tonumber(State.WebhookInterval) or 60) * 60
             if os.clock() - lastWebhookSentAt >= intervalSec then
                 lastWebhookSentAt = os.clock()
-                sendDiscordWebhook(false)
+                pcall(sendDiscordWebhook, false)
             end
         end
 
