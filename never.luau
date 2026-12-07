@@ -2697,7 +2697,9 @@ local function getMondoTarget(): (CFrame?, boolean)
     local now = os.clock()
     if mondoAlivePos then
         Engine._lastMondoSeenAt = now
-        if State.KillMondo then
+        local secIntoHour = os.time() % 3600
+        local killAtSec = (tonumber(State.MondoKillAtMinutes) or 15) * 60
+        if State.KillMondo and secIntoHour <= killAtSec then
             return CFrame.new(mondoAlivePos + Vector3.new(0, 14, 10)), false
         end
     elseif (Engine._lastMondoSeenAt or 0) > 0 and (now - Engine._lastMondoSeenAt) < 3 then
@@ -3578,9 +3580,48 @@ local function bindCharacter(character: Model)
     end))
 end
 
+local SPRINKLER_COUNTS: { [string]: number } = {
+    ["supreme saturator"] = 1,
+    ["diamond drencher"] = 4,
+    ["golden gusher"] = 3,
+    ["silver soaker"] = 2,
+    ["basic sprinkler"] = 1,
+}
+
+local function detectPlayerSprinklerCount(): number
+    local gadgets = Workspace:FindFirstChild("Gadgets")
+    if gadgets then
+        for _, g in ipairs(gadgets:GetChildren()) do
+            local owner = g:FindFirstChild("Owner")
+            local isMine = not owner or (owner:IsA("ObjectValue") and owner.Value == LocalPlayer)
+            if isMine then
+                local lower = string.lower(g.Name)
+                for key, cnt in pairs(SPRINKLER_COUNTS) do
+                    if string.find(lower, key, 1, true) then
+                        return cnt
+                    end
+                end
+            end
+        end
+    end
+    local plrStats = LocalPlayer and LocalPlayer:FindFirstChild("PlayerStats")
+    local eqSprinkler = plrStats and plrStats:FindFirstChild("Sprinkler")
+    if eqSprinkler and eqSprinkler:IsA("StringValue") then
+        local lower = string.lower(eqSprinkler.Value)
+        for key, cnt in pairs(SPRINKLER_COUNTS) do
+            if string.find(lower, key, 1, true) then
+                return cnt
+            end
+        end
+    end
+    return 1
+end
+
 local function stepAutoSprinkler()
     if not State.AutoSprinkler then
         Engine._lastSprinklerField = nil
+        Engine._sprinklersPlaced = 0
+        Engine._lastSprinklerAt = 0
         return
     end
     local hrp = getRootPart()
@@ -3595,12 +3636,24 @@ local function stepAutoSprinkler()
     local fieldCF, fieldSize = getFieldData(currentField)
     local flatDist = Vector3.new(hrp.Position.X - fieldCF.Position.X, 0, hrp.Position.Z - fieldCF.Position.Z).Magnitude
     if flatDist <= math.max(fieldSize.X, fieldSize.Z) * 0.5 + 4 and math.abs(hrp.Position.Y - fieldCF.Position.Y) <= 20 then
+        local now = os.clock()
         if Engine._lastSprinklerField ~= currentField then
             Engine._lastSprinklerField = currentField
+            Engine._sprinklersPlaced = 1
+            Engine._lastSprinklerAt = now
             firePlayerActive("Sprinkler Builder")
+        else
+            local targetCount = detectPlayerSprinklerCount()
+            local placed = Engine._sprinklersPlaced or 1
+            if placed < targetCount and (now - (Engine._lastSprinklerAt or 0)) >= 0.65 then
+                Engine._sprinklersPlaced = placed + 1
+                Engine._lastSprinklerAt = now
+                firePlayerActive("Sprinkler Builder")
+            end
         end
     else
         Engine._lastSprinklerField = nil
+        Engine._sprinklersPlaced = 0
     end
 end
 
