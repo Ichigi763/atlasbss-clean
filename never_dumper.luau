@@ -151,35 +151,43 @@ end
 
 local function collectAtlasAndPlayerUI()
     local uiRoots = {}
-    local candidates = { CoreGui }
+    local function scanRoot(root, labelName)
+        if not root then return end
+        for _, child in ipairs(root:GetChildren()) do
+            if not SKIP_CORE_GUIS[child.Name] then
+                if child:IsA("ScreenGui") or child:IsA("Folder") or child:IsA("Frame") then
+                    table.insert(uiRoots, {
+                        parent = labelName,
+                        name = cleanStr(child.Name),
+                        class = child.ClassName,
+                        enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
+                        tree = dumpInstanceTree(child, 10, 0, { count = 0, limit = 3500 }),
+                    })
+                end
+            end
+        end
+    end
+
+    scanRoot(CoreGui, "CoreGui")
     if type(gethui) == "function" then
         local ok, hui = pcall(gethui)
-        if ok and hui then table.insert(candidates, hui) end
-    end
-    for _, root in ipairs(candidates) do
-        for _, gui in ipairs(root:GetChildren()) do
-            if gui:IsA("ScreenGui") and not SKIP_CORE_GUIS[gui.Name] then
-                table.insert(uiRoots, {
-                    parent = root.Name,
-                    name = cleanStr(gui.Name),
-                    enabled = gui.Enabled,
-                    tree = dumpInstanceTree(gui, 8, 0, { count = 0, limit = 2500 }),
-                })
-            end
+        if ok and hui and hui ~= CoreGui then
+            scanRoot(hui, "gethui")
         end
     end
 
     local playerGuiSummary = {}
     local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    local sg = pg and pg:FindFirstChild("ScreenGui")
-    if sg then
-        for _, child in ipairs(sg:GetChildren()) do
-            table.insert(playerGuiSummary, {
-                name = cleanStr(child.Name),
-                class = child.ClassName,
-                visible = child:IsA("GuiObject") and child.Visible or nil,
-                tree = dumpInstanceTree(child, 3, 0, { count = 0, limit = 600 }),
-            })
+    if pg then
+        for _, child in ipairs(pg:GetChildren()) do
+            if not SKIP_CORE_GUIS[child.Name] then
+                table.insert(playerGuiSummary, {
+                    name = cleanStr(child.Name),
+                    class = child.ClassName,
+                    enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
+                    tree = dumpInstanceTree(child, 4, 0, { count = 0, limit = 900 }),
+                })
+            end
         end
     end
 
@@ -337,7 +345,8 @@ local function takeDump(tag)
         safeWrite(MASTER_FILE, allJson)
     end
 
-    return idx, fileName, wroteOk, okOne and oneJson and #oneJson or 0
+    local uiCount = (type(snapshot.ui) == "table" and type(snapshot.ui.executorGuis) == "table") and #snapshot.ui.executorGuis or 0
+    return idx, fileName, wroteOk, okOne and oneJson and #oneJson or 0, uiCount
 end
 
 local parentGui = (type(gethui) == "function" and select(2, pcall(gethui))) or CoreGui
@@ -389,8 +398,8 @@ local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(0, 6); c2.Parent
 btn.MouseButton1Click:Connect(function()
     btn.Text = "DUMPING..."
     local tag = tagBox.Text ~= "" and tagBox.Text or nil
-    local idx, _, wroteOk, bytes = takeDump(tag)
-    btn.Text = (wroteOk and "OK #" .. tostring(idx) .. " (" .. math.floor(bytes / 1024) .. "KB)" or "ERR #" .. tostring(idx))
+    local idx, _, wroteOk, bytes, uiCount = takeDump(tag)
+    btn.Text = (wroteOk and ("OK #" .. tostring(idx) .. " (ui:" .. tostring(uiCount) .. ", " .. math.floor(bytes / 1024) .. "KB)") or "ERR #" .. tostring(idx))
     task.delay(2.5, function()
         if btn and btn.Parent then
             btn.Text = "DUMP ALL NOW (#" .. tostring(idx + 1) .. ")"
