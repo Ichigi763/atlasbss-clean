@@ -1814,6 +1814,7 @@ local Engine = {
     _questField = nil :: string?,
     _questCacheAt = 0,
     _lastPlanterStepAt = 0,
+    _degradedFields = {} :: { [string]: number },
     _questStats = nil :: any,
     _questRefreshing = false,
     _questClaimAt = 0,
@@ -5169,11 +5170,11 @@ function Engine:GetSpawnerTimers(): { [string]: string }
 end
 
 local NECTAR_BEST_FIELDS: { [string]: { string } } = {
-    Comforting = { "Pine Tree Forest", "Blue Flower Field", "Bamboo Field", "Dandelion Field" },
+    Comforting = { "Pine Tree Forest", "Bamboo Field", "Dandelion Field" },
     Motivating = { "Stump Field", "Rose Field", "Spider Field", "Mushroom Field" },
-    Satisfying = { "Pineapple Patch", "Sunflower Field", "Pumpkin Patch" },
-    Refreshing = { "Coconut Field", "Strawberry Field", "Clover Field" },
-    Invigorating = { "Pepper Patch", "Mountain Top Field", "Cactus Field" },
+    Satisfying = { "Pumpkin Patch", "Pineapple Patch", "Sunflower Field" },
+    Refreshing = { "Coconut Field", "Strawberry Field", "Blue Flower Field" },
+    Invigorating = { "Pepper Patch", "Mountain Top Field", "Cactus Field", "Clover Field" },
 }
 
 local function getActivePlanterBulbs(): { { bulb: BasePart, pct: number, field: string, name: string, smoking: boolean } }
@@ -5196,7 +5197,9 @@ local function getActivePlanterBulbs(): { { bulb: BasePart, pct: number, field: 
             local gp = ch:FindFirstChild("GrowthPercent")
             local pct = if gp and gp:IsA("NumberValue") then gp.Value * 100 else 0
             local spores = ch:FindFirstChild("PuffshroomSpores")
-            local smoking = spores ~= nil and spores:IsA("ParticleEmitter") and spores.Enabled
+            local smoke = ch:FindFirstChild("Smoke")
+            local smoking = (spores ~= nil and spores:IsA("ParticleEmitter") and spores.Enabled)
+                or (smoke ~= nil and smoke:IsA("ParticleEmitter") and smoke.Enabled)
             local field = getNearestFieldName(ch.Position) or "Unknown"
             local pName = "Planter"
             local bestDist = 18
@@ -5273,6 +5276,7 @@ local function stepAutoPlanters()
                     pcall(fireproximityprompt, desc)
                 end
             end
+            Engine._degradedFields[b.field] = now + 3600
             Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 8, prioTokenLink = false, noTokenLink = false }
             return
         end
@@ -5316,11 +5320,14 @@ local function stepAutoPlanters()
         local allowedP = type(State.NectarAllowedPlanters) == "table" and State.NectarAllowedPlanters or {}
         local pName = if #allowedP > 0 then tostring(allowedP[1]) else "Plastic Planter"
         for _, nec in ipairs({ "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }) do
-            for _, f in ipairs(NECTAR_BEST_FIELDS[nec]) do
-                if not occupiedFields[f] and isFieldUnlocked(f) and isInSelectedList(State.NectarAllowedFields, f) then
-                    desiredPlanter = pName
-                    desiredField = f
-                    break
+            if State["FarmNectar_" .. nec] ~= false then
+                for _, f in ipairs(NECTAR_BEST_FIELDS[nec]) do
+                    local isDegraded = (not State.NectarIgnoreDeg) and Engine._degradedFields[f] and now < Engine._degradedFields[f]
+                    if not occupiedFields[f] and not isDegraded and isFieldUnlocked(f) and isInSelectedList(State.NectarAllowedFields, f) then
+                        desiredPlanter = pName
+                        desiredField = f
+                        break
+                    end
                 end
             end
             if desiredField then break end
@@ -6233,6 +6240,22 @@ flagToggle(FeedSec, "Use Royal Jelly", "UseRoyalJelly", false)
 -- 5. Planters (1:1 from atlas_dump_planters_real.json)
 local PlantersTab = Window:AddTab("Planters", "✿")
 local PLANTER_TYPES = { "Paper Planter", "Ticket Planter", "Sticker Planter", "Festive Planter", "Plastic Planter", "Candy Planter", "Red Clay Planter", "Blue Clay Planter", "Tacky Planter", "Pesticide Planter", "Petal Planter", "Heat-Treated Planter", "Hydroponic Planter", "The Planter Of Plenty" }
+local PLANTER_ICONS = {
+    ["Paper Planter"] = "rbxassetid://8277778300",
+    ["Ticket Planter"] = "rbxassetid://8277779033",
+    ["Sticker Planter"] = "rbxassetid://1629547638",
+    ["Festive Planter"] = "rbxassetid://8277777211",
+    ["Plastic Planter"] = "rbxassetid://8277776430",
+    ["Candy Planter"] = "rbxassetid://8277775645",
+    ["Red Clay Planter"] = "rbxassetid://8277774818",
+    ["Blue Clay Planter"] = "rbxassetid://8277774011",
+    ["Tacky Planter"] = "rbxassetid://8277773210",
+    ["Pesticide Planter"] = "rbxassetid://8277772450",
+    ["Petal Planter"] = "rbxassetid://8277771680",
+    ["Heat-Treated Planter"] = "rbxassetid://8277770890",
+    ["Hydroponic Planter"] = "rbxassetid://8277770012",
+    ["The Planter Of Plenty"] = "rbxassetid://8277769120",
+}
 local PlantersMain = PlantersTab:AddSection("Planters", "left", true)
 flagToggle(PlantersMain, "Auto Planters", "AutoPlanters", false)
 local ManualPlanterSecs = {}
@@ -6263,7 +6286,7 @@ for idx = 1, 3 do
     flagToggle(pSec, "Auto Plant", "PlanterPlant" .. idx, false)
     if idx == 1 then flagToggle(pSec, "Farm In Field", "PlanterFarm" .. idx, false) end
     flagToggle(pSec, "Don\x27t Harvest Smoking", "PlanterNoSmoke" .. idx, false)
-    registerBound("PlanterName" .. idx, pSec:AddDropdown({ Title = "Planter", Options = PLANTER_TYPES, Default = "Plastic Planter", Width = 200, Icons = false, Callback = function(v) State["PlanterName" .. idx] = v end }))
+    registerBound("PlanterName" .. idx, pSec:AddDropdown({ Title = "Planter", Options = PLANTER_TYPES, Default = "Plastic Planter", Width = 200, Icons = PLANTER_ICONS, Callback = function(v) State["PlanterName" .. idx] = v end }))
     registerBound("PlanterField" .. idx, pSec:AddDropdown({ Title = "Field 1", Options = ATLAS_FIELDS, Default = "Dandelion Field", Width = 200, Callback = function(v) State["PlanterField" .. idx] = v end }))
     pSec:AddDropdown({ Title = "Field 2", Options = FIELD_OPTIONS, Default = "None", Width = 200 })
     pSec:AddDropdown({ Title = "Field 3", Options = FIELD_OPTIONS, Default = "None", Width = 200 })
@@ -6277,8 +6300,7 @@ NectarSec = PlantersTab:AddSection("Nectar", "left", true)
 flagToggle(NectarSec, "Farm In Field", "NectarFarmInField", false)
 flagToggle(NectarSec, "Don\x27t Harvest Smoking", "NectarNoSmoke", false)
 flagToggle(NectarSec, "Ignore Field Degradation", "NectarIgnoreDeg", true)
-registerBound("NectarPreset", NectarSec:AddDropdown({ Title = "Preset", Options = { "Blue", "Red", "White", "Custom" }, Default = "Custom", Width = 200, Icons = false, Callback = function(v) State.NectarPreset = v end }))
-registerBound("NectarAllowedPlanters", NectarSec:AddDropdown({ Title = "Allowed Planters", Options = PLANTER_TYPES, Width = 200, Multi = true, Icons = false, Callback = function(v) State.NectarAllowedPlanters = v end }))
+registerBound("NectarAllowedPlanters", NectarSec:AddDropdown({ Title = "Allowed Planters", Options = PLANTER_TYPES, Width = 200, Multi = true, Icons = PLANTER_ICONS, Callback = function(v) State.NectarAllowedPlanters = v end }))
 registerBound("NectarAllowedFields", NectarSec:AddDropdown({ Title = "Allowed Fields", Options = ATLAS_FIELDS, Width = 200, Multi = true, SelectAll = true, Callback = function(v) State.NectarAllowedFields = v end }))
 flagToggle(NectarSec, "Harvest At Percentage", "NectarHarvPct", true)
 registerBound("NectarHarvVal", NectarSec:AddSlider({ Title = "Harvest At", Min = 1, Max = 100, Default = 100, Callback = function(v) State.NectarHarvVal = v end }))
@@ -6297,7 +6319,7 @@ CyclesSec:AddSlider({ Title = "Time To Harvest (hours)", Min = 1, Max = 24, Defa
 flagToggle(CyclesSec, "Don\x27t Harvest Smoking", "CycleNoSmoke", false)
 for cIdx = 1, 3 do
     CyclesSec:AddLabel("Planter " .. cIdx)
-    registerBound("CyclePlanter" .. cIdx, CyclesSec:AddDropdown({ Title = "Planter", Options = { "None", table.unpack(PLANTER_TYPES) }, Default = "None", Width = 200, Icons = false, Callback = function(v) State["CyclePlanter" .. cIdx] = v end }))
+    registerBound("CyclePlanter" .. cIdx, CyclesSec:AddDropdown({ Title = "Planter", Options = { "None", table.unpack(PLANTER_TYPES) }, Default = "None", Width = 200, Icons = PLANTER_ICONS, Callback = function(v) State["CyclePlanter" .. cIdx] = v end }))
     registerBound("CycleField" .. cIdx, CyclesSec:AddDropdown({ Title = "Field", Options = ATLAS_FIELDS, Default = "Dandelion Field", Width = 200, Callback = function(v) State["CycleField" .. cIdx] = v end }))
 end
 updatePlanterMethodVisibility(State.PlanterMethod)
