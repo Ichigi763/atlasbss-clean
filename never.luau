@@ -5612,7 +5612,6 @@ local function flagToggle(section, title, key, default, info)
         initial = default == true
         State[key] = initial
     end
-    end
     local isStoppable = STOP_ON_STOP_EVERYTHING[key] == true
     local toggle = addToggle(section, title, initial, function(val)
         State[key] = val
