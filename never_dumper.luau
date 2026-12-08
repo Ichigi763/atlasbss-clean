@@ -126,7 +126,7 @@ local function dumpInstanceTree(root, maxDepth, depth, nodeBudget)
             entry.text = cleanStr(ch.Text)
             entry.visible = ch.Visible
             local okPos, pos = pcall(function() return ch.AbsolutePosition end)
-            if okPos and pos then
+            if okPos and pos and pos.X == pos.X and pos.Y == pos.Y and pos.X ~= math.huge and pos.X ~= -math.huge and pos.Y ~= math.huge and pos.Y ~= -math.huge then
                 entry.pos = { x = math.floor(pos.X), y = math.floor(pos.Y) }
             end
         elseif ch:IsA("ImageLabel") or ch:IsA("ImageButton") then
@@ -149,30 +149,57 @@ local function dumpInstanceTree(root, maxDepth, depth, nodeBudget)
     return out
 end
 
+local function looksLikeAtlasGui(gui)
+    local ok, found = pcall(function() return gui:FindFirstChild("Atlas", true) end)
+    if ok and found then return true end
+    local ok2, hit = pcall(function()
+        for _, d in ipairs(gui:GetDescendants()) do
+            if d:IsA("TextLabel") or d:IsA("TextButton") then
+                local t = d.Text
+                if type(t) == "string" and (string.find(t, "Atlas", 1, true) or string.find(t, "Honey per Hour", 1, true)) then
+                    return true
+                end
+            end
+        end
+        return false
+    end)
+    return ok2 and hit == true
+end
+
 local function collectAtlasAndPlayerUI()
     local uiRoots = {}
-    local function scanRoot(root, labelName)
-        if not root then return end
-        for _, child in ipairs(root:GetChildren()) do
-            if not SKIP_CORE_GUIS[child.Name] then
-                if child:IsA("ScreenGui") or child:IsA("Folder") or child:IsA("Frame") then
-                    table.insert(uiRoots, {
-                        parent = labelName,
-                        name = cleanStr(child.Name),
-                        class = child.ClassName,
-                        enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
-                        tree = dumpInstanceTree(child, 10, 0, { count = 0, limit = 3500 }),
-                    })
+    local foundAtlas = false
+    local function tryAddGui(child, labelName, maxD, budget)
+        local obj = {
+            parent = labelName,
+            name = cleanStr(child.Name),
+            class = child.ClassName,
+            isAtlas = looksLikeAtlasGui(child),
+            enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
+            tree = dumpInstanceTree(child, maxD, 0, { count = 0, limit = budget }),
+        }
+        local okEnc = pcall(function() return HttpService:JSONEncode(obj) end)
+        if okEnc then
+            if obj.isAtlas then foundAtlas = true end
+            table.insert(uiRoots, obj)
+        else
+            table.insert(uiRoots, { parent = labelName, name = cleanStr(child.Name), error = "encode_failed" })
+        end
+    end
+
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then
+            for _, child in ipairs(hui:GetChildren()) do
+                if not SKIP_CORE_GUIS[child.Name] then
+                    tryAddGui(child, "gethui", 15, 5000)
                 end
             end
         end
     end
-
-    scanRoot(CoreGui, "CoreGui")
-    if type(gethui) == "function" then
-        local ok, hui = pcall(gethui)
-        if ok and hui and hui ~= CoreGui then
-            scanRoot(hui, "gethui")
+    for _, child in ipairs(CoreGui:GetChildren()) do
+        if not SKIP_CORE_GUIS[child.Name] and (child:IsA("ScreenGui") or looksLikeAtlasGui(child)) then
+            tryAddGui(child, "CoreGui", 15, 4000)
         end
     end
 
@@ -181,17 +208,21 @@ local function collectAtlasAndPlayerUI()
     if pg then
         for _, child in ipairs(pg:GetChildren()) do
             if not SKIP_CORE_GUIS[child.Name] then
-                table.insert(playerGuiSummary, {
+                local obj = {
                     name = cleanStr(child.Name),
                     class = child.ClassName,
                     enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
-                    tree = dumpInstanceTree(child, 4, 0, { count = 0, limit = 900 }),
-                })
+                    tree = dumpInstanceTree(child, 4, 0, { count = 0, limit = 800 }),
+                }
+                local okEnc = pcall(function() return HttpService:JSONEncode(obj) end)
+                if okEnc then
+                    table.insert(playerGuiSummary, obj)
+                end
             end
         end
     end
 
-    return { executorGuis = uiRoots, playerGui = playerGuiSummary }
+    return { executorGuis = uiRoots, playerGui = playerGuiSummary, foundAtlas = foundAtlas }
 end
 
 local function collectRemotes()
@@ -345,8 +376,8 @@ local function takeDump(tag)
         safeWrite(MASTER_FILE, allJson)
     end
 
-    local uiCount = (type(snapshot.ui) == "table" and type(snapshot.ui.executorGuis) == "table") and #snapshot.ui.executorGuis or 0
-    return idx, fileName, wroteOk, okOne and oneJson and #oneJson or 0, uiCount
+    local hasAtlas = type(snapshot.ui) == "table" and snapshot.ui.foundAtlas == true
+    return idx, fileName, wroteOk, okOne and oneJson and #oneJson or 0, hasAtlas
 end
 
 local parentGui = (type(gethui) == "function" and select(2, pcall(gethui))) or CoreGui
@@ -398,8 +429,8 @@ local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(0, 6); c2.Parent
 btn.MouseButton1Click:Connect(function()
     btn.Text = "DUMPING..."
     local tag = tagBox.Text ~= "" and tagBox.Text or nil
-    local idx, _, wroteOk, bytes, uiCount = takeDump(tag)
-    btn.Text = (wroteOk and ("OK #" .. tostring(idx) .. " (ui:" .. tostring(uiCount) .. ", " .. math.floor(bytes / 1024) .. "KB)") or "ERR #" .. tostring(idx))
+    local idx, _, wroteOk, bytes, hasAtlas = takeDump(tag)
+    btn.Text = (wroteOk and ("OK #" .. tostring(idx) .. " (" .. (hasAtlas and "atlas:YES" or "atlas:NO") .. ", " .. math.floor(bytes / 1024) .. "KB)") or "ERR #" .. tostring(idx))
     task.delay(2.5, function()
         if btn and btn.Parent then
             btn.Text = "DUMP ALL NOW (#" .. tostring(idx + 1) .. ")"
