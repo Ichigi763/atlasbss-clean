@@ -270,6 +270,9 @@ function NeverUI:CreateWindow(options)
 	end
 
 	local function sectionMatches(section, q)
+		if section._hidden then
+			return false
+		end
 		if q == "" then
 			return true
 		end
@@ -293,11 +296,6 @@ function NeverUI:CreateWindow(options)
 		end
 		for _, section in ipairs(tab._sections) do
 			if sectionMatches(section, q) then
-				return true
-			end
-		end
-		for _, control in ipairs(tab._controls) do
-			if matchesQuery(control, q) then
 				return true
 			end
 		end
@@ -673,6 +671,9 @@ function NeverUI:CreateWindow(options)
 				Section._hidden = visible ~= true
 				if folder then
 					folder.Visible = not Section._hidden
+				end
+				if (searchInput.Text or "") ~= "" then
+					Window.ApplyFilter(false)
 				end
 			end
 
@@ -1603,7 +1604,7 @@ local State = {
     PlanterHarvest1 = false, PlanterPlant1 = false, PlanterNoSmoke1 = false, PlanterName1 = "Plastic Planter", PlanterField1 = "Dandelion Field", PlanterHarvPct1 = true, PlanterHarvVal1 = 100,
     PlanterHarvest2 = false, PlanterPlant2 = false, PlanterNoSmoke2 = false, PlanterName2 = "Plastic Planter", PlanterField2 = "Dandelion Field", PlanterHarvPct2 = true, PlanterHarvVal2 = 100,
     PlanterHarvest3 = false, PlanterPlant3 = false, PlanterNoSmoke3 = false, PlanterName3 = "Plastic Planter", PlanterField3 = "Dandelion Field", PlanterHarvPct3 = true, PlanterHarvVal3 = 100,
-    NectarNoSmoke = false, NectarPreset = "Custom", NectarAllowedPlanters = {}, NectarAllowedFields = {}, NectarHarvPct = true, NectarHarvVal = 100,
+    NectarNoSmoke = false, NectarIgnoreDeg = true, NectarAllowedPlanters = {}, NectarAllowedFields = {}, NectarHarvPct = true, NectarHarvVal = 100,
     CycleHarvPct = true, CycleHarvVal = 100, CycleNoSmoke = false,
     CyclePlanter1 = "None", CycleField1 = "Dandelion Field",
     CyclePlanter2 = "None", CycleField2 = "Dandelion Field",
@@ -4958,6 +4959,8 @@ local function stepToys()
     end
 end
 
+local stepAutoPlanters: () -> ()
+
 -- Engine Lifecycle
 function Engine:Start()
     if self._running then
@@ -4971,6 +4974,16 @@ function Engine:Start()
     self._sprinklersPlaced = 0
     self._lastSprinklerAt = 0
     self._cannonDisabled = false
+    task.spawn(function()
+        local events = ReplicatedStorage:FindFirstChild("Events")
+        local ret = events and events:FindFirstChild("RetrievePlayerStats")
+        if ret and ret:IsA("RemoteFunction") then
+            local ok, res = pcall(function() return ret:InvokeServer() end)
+            if ok and type(res) == "table" then
+                Engine._questStats = res
+            end
+        end
+    end)
 
     local _, _, initialHoney = getCoreStats()
     self._startTime = os.clock()
@@ -5195,7 +5208,10 @@ local function getActivePlanterBulbs(): { { bulb: BasePart, pct: number, field: 
     for _, ch in ipairs(plantersFolder:GetChildren()) do
         if ch.Name == "PlanterBulb" and ch:IsA("BasePart") then
             local gp = ch:FindFirstChild("GrowthPercent")
-            local pct = if gp and gp:IsA("NumberValue") then gp.Value * 100 else 0
+            local pct = 0
+            if gp and (gp:IsA("NumberValue") or gp:IsA("IntValue")) then
+                pct = if gp.Value <= 1.05 then gp.Value * 100 else gp.Value
+            end
             local spores = ch:FindFirstChild("PuffshroomSpores")
             local smoke = ch:FindFirstChild("Smoke")
             local smoking = (spores ~= nil and spores:IsA("ParticleEmitter") and spores.Enabled)
@@ -5228,7 +5244,7 @@ function Engine:GetPlanterTimers(): { string }
     return lines
 end
 
-local function stepAutoPlanters()
+stepAutoPlanters = function()
     if not State.AutoPlanters or Engine._converting or Engine._isMoving then
         return
     end
@@ -5253,31 +5269,38 @@ local function stepAutoPlanters()
     elseif method == "Cycles" then
         harvPct = tonumber(State.CycleHarvVal) or 100
         noSmoke = State.CycleNoSmoke == true
-    else
-        harvPct = tonumber(State.PlanterHarvVal1) or 100
-        noSmoke = State.PlanterNoSmoke1 == true
     end
 
     -- 1. Harvest ready planters
-    for _, b in ipairs(bulbs) do
-        if b.pct >= harvPct and not (noSmoke and b.smoking) then
+    for idx, b in ipairs(bulbs) do
+        local slotHarvEnabled = if method == "Manual" then State["PlanterHarvest" .. math.min(idx, 3)] == true else true
+        local slotHarvPct = if method == "Manual" then (tonumber(State["PlanterHarvVal" .. math.min(idx, 3)]) or 100) else harvPct
+        local slotNoSmoke = if method == "Manual" then State["PlanterNoSmoke" .. math.min(idx, 3)] == true else noSmoke
+        if slotHarvEnabled and b.pct >= slotHarvPct and not (slotNoSmoke and b.smoking) then
             local targetPos = b.bulb.Position
             if (hrp.Position - targetPos).Magnitude > 10 then
                 dispatchMove(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
                 return
             end
+            local didCollect = false
             local events = ReplicatedStorage:FindFirstChild("Events")
             local collectEv = events and events:FindFirstChild("PlanterModelCollect")
             if collectEv and collectEv:IsA("RemoteEvent") then
-                pcall(function() collectEv:FireServer(b.name) end)
+                didCollect = pcall(function() collectEv:FireServer(b.name) end)
             end
             for _, desc in ipairs(b.bulb:GetDescendants()) do
                 if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                    pcall(fireproximityprompt, desc)
+                    if pcall(fireproximityprompt, desc) then
+                        didCollect = true
+                    end
                 end
             end
-            Engine._degradedFields[b.field] = now + 3600
-            Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 8, prioTokenLink = false, noTokenLink = false }
+            if didCollect then
+                Engine._degradedFields[b.field] = now + 3600
+                if not Engine._bossLoot then
+                    Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 8, prioTokenLink = false, noTokenLink = false }
+                end
+            end
             return
         end
     end
@@ -5569,12 +5592,26 @@ local STOP_ON_STOP_EVERYTHING = {
     UseRedCannon = true,
     UseJumpShortcuts = true,
     UsePortals = true,
+    AutoPlanters = true,
+    AutoQuest = true,
+    AutoToys = true,
+    AutoBoosters = true,
+    AutoConvert = true,
+    ConvertBalloons = true,
+    AutoHoneyMask = true,
+    AutoDiamondMask = true,
+    AutoDemonMask = true,
+    AutoGiftedBasic = true,
+    AutoStickerStacker = true,
+    AutoDeleteStickers = true,
 }
 
 local function flagToggle(section, title, key, default, info)
     local initial = State[key]
     if initial == nil then
         initial = default == true
+        State[key] = initial
+    end
     end
     local isStoppable = STOP_ON_STOP_EVERYTHING[key] == true
     local toggle = addToggle(section, title, initial, function(val)
@@ -6241,20 +6278,21 @@ flagToggle(FeedSec, "Use Royal Jelly", "UseRoyalJelly", false)
 local PlantersTab = Window:AddTab("Planters", "✿")
 local PLANTER_TYPES = { "Paper Planter", "Ticket Planter", "Sticker Planter", "Festive Planter", "Plastic Planter", "Candy Planter", "Red Clay Planter", "Blue Clay Planter", "Tacky Planter", "Pesticide Planter", "Petal Planter", "Heat-Treated Planter", "Hydroponic Planter", "The Planter Of Plenty" }
 local PLANTER_ICONS = {
-    ["Paper Planter"] = "rbxassetid://8277778300",
-    ["Ticket Planter"] = "rbxassetid://8277779033",
-    ["Sticker Planter"] = "rbxassetid://1629547638",
-    ["Festive Planter"] = "rbxassetid://8277777211",
-    ["Plastic Planter"] = "rbxassetid://8277776430",
-    ["Candy Planter"] = "rbxassetid://8277775645",
-    ["Red Clay Planter"] = "rbxassetid://8277774818",
-    ["Blue Clay Planter"] = "rbxassetid://8277774011",
-    ["Tacky Planter"] = "rbxassetid://8277773210",
-    ["Pesticide Planter"] = "rbxassetid://8277772450",
-    ["Petal Planter"] = "rbxassetid://8277771680",
-    ["Heat-Treated Planter"] = "rbxassetid://8277770890",
-    ["Hydroponic Planter"] = "rbxassetid://8277770012",
-    ["The Planter Of Plenty"] = "rbxassetid://8277769120",
+    ["None"] = "rbxassetid://10747384394",
+    ["Paper Planter"] = "rbxassetid://8310368347",
+    ["Ticket Planter"] = "rbxassetid://8346910600",
+    ["Sticker Planter"] = "rbxassetid://15742519363",
+    ["Festive Planter"] = "rbxassetid://8310370747",
+    ["Plastic Planter"] = "rbxassetid://8284642158",
+    ["Candy Planter"] = "rbxassetid://8284643507",
+    ["Red Clay Planter"] = "rbxassetid://8284644329",
+    ["Blue Clay Planter"] = "rbxassetid://8284645953",
+    ["Tacky Planter"] = "rbxassetid://8284648621",
+    ["Pesticide Planter"] = "rbxassetid://8284650236",
+    ["Petal Planter"] = "rbxassetid://8284657454",
+    ["Heat-Treated Planter"] = "rbxassetid://8284652694",
+    ["Hydroponic Planter"] = "rbxassetid://8284655951",
+    ["The Planter Of Plenty"] = "rbxassetid://8310373847",
 }
 local PlantersMain = PlantersTab:AddSection("Planters", "left", true)
 flagToggle(PlantersMain, "Auto Planters", "AutoPlanters", false)
@@ -7537,8 +7575,22 @@ local function formatClock(seconds)
     return string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
 end
 
+if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
+    if configs[configMeta.autoload] then
+        selectedConfig = configMeta.autoload
+        applyConfig(configMeta.autoload)
+        ConfigPicker:Refresh(configNameList(), selectedConfig)
+    elseif LocalPlayer and configMeta.autoload == LocalPlayer.Name and configs[selectedConfig] then
+        applyConfig(selectedConfig)
+    end
+elseif configs[selectedConfig] then
+    applyConfig(selectedConfig)
+end
+if lastSavedSnapshot == nil then
+    lastSavedSnapshot = snapshotState()
+end
+
 local lastWebhookSentAt = os.clock()
-local lastAutoSaveAt = os.clock()
 task.spawn(function()
     while statsRunning do
         local st = NeverEngine:GetStats()
@@ -7621,20 +7673,6 @@ task.spawn(function()
         task.wait(1)
     end
 end)
-
-if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
-    if configs[configMeta.autoload] then
-        selectedConfig = configMeta.autoload
-        applyConfig(configMeta.autoload)
-    elseif LocalPlayer and configMeta.autoload == LocalPlayer.Name and configs[selectedConfig] then
-        applyConfig(selectedConfig)
-    end
-elseif configs[selectedConfig] then
-    applyConfig(selectedConfig)
-end
-if lastSavedSnapshot == nil then
-    lastSavedSnapshot = snapshotState()
-end
 
 if type(getgenv) == "function" then
     getgenv()._NeverDestroy = function()
