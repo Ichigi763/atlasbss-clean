@@ -166,24 +166,52 @@ local function looksLikeAtlasGui(gui)
     return ok2 and hit == true
 end
 
+local function dumpUiLite(root, maxDepth, depth, budget)
+    depth = depth or 0
+    budget = budget or { count = 0, limit = 4000 }
+    if not root or depth > maxDepth or budget.count >= budget.limit then return nil end
+    local out = {}
+    for _, ch in ipairs(root:GetChildren()) do
+        budget.count += 1
+        if budget.count > budget.limit then break end
+        local entry = { name = cleanStr(ch.Name), class = ch.ClassName }
+        if ch:IsA("TextLabel") or ch:IsA("TextButton") or ch:IsA("TextBox") then
+            entry.text = cleanStr(ch.Text)
+            entry.visible = ch.Visible
+        elseif ch:IsA("ImageLabel") or ch:IsA("ImageButton") then
+            entry.image = cleanStr(ch.Image)
+            entry.visible = ch.Visible
+        elseif ch:IsA("GuiObject") then
+            entry.visible = ch.Visible
+        end
+        if depth < maxDepth and #ch:GetChildren() > 0 then
+            local sub = dumpUiLite(ch, maxDepth, depth + 1, budget)
+            if sub and #sub > 0 then entry.children = sub end
+        end
+        table.insert(out, entry)
+    end
+    return out
+end
+
 local function collectAtlasAndPlayerUI()
     local uiRoots = {}
     local foundAtlas = false
-    local function tryAddGui(child, labelName, maxD, budget)
+    local function tryAddGui(child, labelName)
+        if not looksLikeAtlasGui(child) then return end
         local obj = {
             parent = labelName,
             name = cleanStr(child.Name),
             class = child.ClassName,
-            isAtlas = looksLikeAtlasGui(child),
+            isAtlas = true,
             enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
-            tree = dumpInstanceTree(child, maxD, 0, { count = 0, limit = budget }),
+            tree = dumpUiLite(child, 12, 0, { count = 0, limit = 4000 }),
         }
-        local okEnc = pcall(function() return HttpService:JSONEncode(obj) end)
+        local okEnc, err = pcall(function() return HttpService:JSONEncode(obj) end)
         if okEnc then
-            if obj.isAtlas then foundAtlas = true end
+            foundAtlas = true
             table.insert(uiRoots, obj)
         else
-            table.insert(uiRoots, { parent = labelName, name = cleanStr(child.Name), error = "encode_failed" })
+            table.insert(uiRoots, { parent = labelName, name = cleanStr(child.Name), error = cleanStr(tostring(err)) })
         end
     end
 
@@ -192,37 +220,26 @@ local function collectAtlasAndPlayerUI()
         if ok and hui then
             for _, child in ipairs(hui:GetChildren()) do
                 if not SKIP_CORE_GUIS[child.Name] then
-                    tryAddGui(child, "gethui", 15, 5000)
+                    tryAddGui(child, "gethui")
                 end
             end
         end
     end
     for _, child in ipairs(CoreGui:GetChildren()) do
-        if not SKIP_CORE_GUIS[child.Name] and (child:IsA("ScreenGui") or looksLikeAtlasGui(child)) then
-            tryAddGui(child, "CoreGui", 15, 4000)
+        if not SKIP_CORE_GUIS[child.Name] then
+            tryAddGui(child, "CoreGui")
         end
     end
-
-    local playerGuiSummary = {}
     local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if pg then
         for _, child in ipairs(pg:GetChildren()) do
             if not SKIP_CORE_GUIS[child.Name] then
-                local obj = {
-                    name = cleanStr(child.Name),
-                    class = child.ClassName,
-                    enabled = if child:IsA("ScreenGui") then child.Enabled elseif child:IsA("GuiObject") then child.Visible else nil,
-                    tree = dumpInstanceTree(child, 4, 0, { count = 0, limit = 800 }),
-                }
-                local okEnc = pcall(function() return HttpService:JSONEncode(obj) end)
-                if okEnc then
-                    table.insert(playerGuiSummary, obj)
-                end
+                tryAddGui(child, "PlayerGui")
             end
         end
     end
 
-    return { executorGuis = uiRoots, playerGui = playerGuiSummary, foundAtlas = foundAtlas }
+    return { executorGuis = uiRoots, foundAtlas = foundAtlas }
 end
 
 local function collectRemotes()
@@ -306,9 +323,9 @@ local function safeEncodePart(name, fn)
     if not okRun then
         return { error = "collect_" .. name .. ": " .. cleanStr(tostring(data)) }
     end
-    local okEnc, _ = pcall(function() return HttpService:JSONEncode(data) end)
+    local okEnc, err = pcall(function() return HttpService:JSONEncode(data) end)
     if not okEnc then
-        return { error = "encode_" .. name .. "_failed" }
+        return { error = "encode_" .. name .. "_failed: " .. cleanStr(tostring(err)) }
     end
     return data
 end
