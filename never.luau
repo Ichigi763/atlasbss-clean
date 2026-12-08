@@ -6666,6 +6666,40 @@ if selectedConfig == "" or (configs[selectedConfig] == nil and selectedConfig ~=
     selectedConfig = configNameList()[1]
 end
 configMeta.selected = selectedConfig
+local activeConfigName = selectedConfig
+local lastSavedSnapshot = nil
+
+local function snapshotsEqual(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then
+        return false
+    end
+    for k, v in pairs(a) do
+        local bv = b[k]
+        if type(v) == "table" then
+            if type(bv) ~= "table" or #v ~= #bv then
+                return false
+            end
+            for i = 1, #v do
+                if v[i] ~= bv[i] then
+                    return false
+                end
+            end
+            for tk, tv in pairs(v) do
+                if bv[tk] ~= tv then
+                    return false
+                end
+            end
+        elseif bv ~= v then
+            return false
+        end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then
+            return false
+        end
+    end
+    return true
+end
 
 local ConfigPicker = Settings:AddDropdown({
     Title = "Selected Config",
@@ -6705,8 +6739,10 @@ Settings:AddTextBox({
             configs[selectedConfig] = nil
         end
         selectedConfig = newName
+        activeConfigName = newName
         configMeta.selected = newName
         ConfigPicker:Refresh(configNameList(), selectedConfig)
+        lastSavedSnapshot = snapshotState()
         saveConfigStore()
     end,
 })
@@ -6733,8 +6769,10 @@ Settings:AddButton({
         end
         configs[selectedConfig] = nil
         selectedConfig = configNameList()[1]
+        activeConfigName = selectedConfig
         configMeta.selected = selectedConfig
         ConfigPicker:Refresh(configNameList(), selectedConfig)
+        lastSavedSnapshot = snapshotState()
         saveConfigStore()
         Window:Notify("Never", "Config deleted.", 3)
     end,
@@ -6745,6 +6783,7 @@ local function applyConfig(name)
     if type(data) ~= "table" then
         return
     end
+    activeConfigName = name
     for key, value in pairs(data) do
         local kind = type(value)
         if kind == "number" or kind == "string" or kind == "boolean" or kind == "table" then
@@ -6772,6 +6811,7 @@ local function applyConfig(name)
     pcall(function()
         NeverEngine:CancelMovement()
     end)
+    lastSavedSnapshot = snapshotState()
 end
 
 Settings:AddButton({
@@ -7256,10 +7296,11 @@ task.spawn(function()
             end
         end
 
-        if selectedConfig and selectedConfig ~= "" and configs[selectedConfig] ~= nil then
-            if (os.clock() - lastAutoSaveAt) >= 2 then
-                lastAutoSaveAt = os.clock()
-                configs[selectedConfig] = snapshotState()
+        if activeConfigName and activeConfigName ~= "" and configs[activeConfigName] ~= nil then
+            local curSnap = snapshotState()
+            if not snapshotsEqual(curSnap, lastSavedSnapshot) then
+                lastSavedSnapshot = curSnap
+                configs[activeConfigName] = curSnap
                 saveConfigStore()
             end
         end
@@ -7277,6 +7318,9 @@ if type(configMeta.autoload) == "string" and configMeta.autoload ~= "" then
     end
 elseif configs[selectedConfig] then
     applyConfig(selectedConfig)
+end
+if lastSavedSnapshot == nil then
+    lastSavedSnapshot = snapshotState()
 end
 
 if type(getgenv) == "function" then
