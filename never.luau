@@ -2631,6 +2631,11 @@ local function getPlayerBeeCount(): number
     if Engine._cachedBeeCount and (now - (Engine._cachedBeeCountAt or 0)) < 10 then
         return Engine._cachedBeeCount
     end
+    if type(Engine._questStats) == "table" and type(Engine._questStats.UnlockedCells) == "number" and Engine._questStats.UnlockedCells > 0 then
+        Engine._cachedBeeCount = Engine._questStats.UnlockedCells
+        Engine._cachedBeeCountAt = now
+        return Engine._questStats.UnlockedCells
+    end
     local honeycombs = Workspace:FindFirstChild("Honeycombs")
     if honeycombs and LocalPlayer then
         for _, hive in ipairs(honeycombs:GetChildren()) do
@@ -4804,6 +4809,16 @@ local function detectPlayerSprinklerCount(): number
     if Engine._cachedSprinklerCount and (now - (Engine._cachedSprinklerCountAt or 0)) < 1.0 then
         return Engine._cachedSprinklerCount
     end
+    if type(Engine._questStats) == "table" and type(Engine._questStats.EquippedSprinkler) == "string" then
+        local lower = string.lower(Engine._questStats.EquippedSprinkler)
+        for key, cnt in pairs(SPRINKLER_COUNTS) do
+            if string.find(lower, key, 1, true) then
+                Engine._cachedSprinklerCount = cnt
+                Engine._cachedSprinklerCountAt = now
+                return cnt
+            end
+        end
+    end
     local gadgets = Workspace:FindFirstChild("Gadgets")
     if gadgets then
         for _, g in ipairs(gadgets:GetChildren()) do
@@ -4890,10 +4905,13 @@ local TOY_TOGGLES = {
     { key = "Toy_StrawberryDispenser", toy = "Strawberry Dispenser" },
     { key = "Toy_TreatDispenser", toy = "Treat Dispenser" },
     { key = "Toy_CoconutDispenser", toy = "Coconut Dispenser" },
-    { key = "Toy_AntPassDispenser", toy = "Ant Pass Dispenser" },
-    { key = "Toy_RoboPassDispenser", toy = "Robo Pass Dispenser" },
-    { key = "Toy_RoyalJellyDispenser", toy = "Royal Jelly Dispenser" },
+    { key = "Toy_AntPassDispenser", toy = "Free Ant Pass Dispenser" },
+    { key = "Toy_RoboPassDispenser", toy = "Free Robo Pass Dispenser" },
+    { key = "Toy_RoyalJellyDispenser", toy = "Free Royal Jelly Dispenser" },
     { key = "Toy_GlueDispenser", toy = "Glue Dispenser" },
+    { key = "AutoBoosters", toy = "Field Booster" },
+    { key = "AutoBoosters", toy = "Blue Field Booster" },
+    { key = "AutoBoosters", toy = "Red Field Booster" },
 }
 
 local function stepToys()
@@ -5043,7 +5061,23 @@ function Engine:GetSpawnerTimers(): { [string]: string }
             return "✅"
         end
         local bestTimer: string? = nil
+        local bestSecs = math.huge
         local foundAny = false
+        local function parseTimerSeconds(txt: string): number
+            local h, m, s = string.match(txt, "(%d+):(%d+):(%d+)")
+            if h and m and s then
+                return (tonumber(h) or 0) * 3600 + (tonumber(m) or 0) * 60 + (tonumber(s) or 0)
+            end
+            local m2, s2 = string.match(txt, "(%d+):(%d+)")
+            if m2 and s2 then
+                return (tonumber(m2) or 0) * 60 + (tonumber(s2) or 0)
+            end
+            local sOnly = string.match(txt, "^%s*(%d+)s%s*$")
+            if sOnly then
+                return tonumber(sOnly) or math.huge
+            end
+            return math.huge
+        end
         for _, spawner in ipairs(spawners:GetChildren()) do
             local nameLower = string.lower(spawner.Name)
             local matched = false
@@ -5061,8 +5095,9 @@ function Engine:GetSpawnerTimers(): { [string]: string }
                         local bb = desc:FindFirstAncestorWhichIsA("BillboardGui")
                         if not bb or bb.Enabled then
                             local txt = desc.Text or ""
-                            if string.match(txt, "%d+:%d+") or string.match(txt, "^%s*%d+s%s*$") then
-                                spTimer = txt
+                            local full = string.match(txt, "%d+:%d+:%d+") or string.match(txt, "%d+:%d+") or string.match(txt, "^%s*%d+s%s*$")
+                            if full then
+                                spTimer = full
                                 break
                             end
                         end
@@ -5070,8 +5105,12 @@ function Engine:GetSpawnerTimers(): { [string]: string }
                 end
                 if not spTimer then
                     return "✅"
-                elseif not bestTimer then
-                    bestTimer = spTimer
+                else
+                    local secs = parseTimerSeconds(spTimer)
+                    if secs < bestSecs then
+                        bestSecs = secs
+                        bestTimer = spTimer
+                    end
                 end
             end
         end
@@ -6099,7 +6138,7 @@ WindShrineSec:AddButton({
                             local stats = retrieve:InvokeServer()
                             if type(stats) == "table" then
                                 if type(stats.WindShrine) == "table" then
-                                    return stats.WindShrine.Favor or stats.WindShrine.Favour
+                                    return stats.WindShrine.WindyFavor or stats.WindShrine.Favor or stats.WindShrine.Favour
                                 end
                                 return stats.WindShrineFavor or stats.WindShrineFavour
                             end
@@ -6428,6 +6467,9 @@ registerBound("WebhookInterval", WebhookSec:AddSlider({
 registerBound("WebhookHourlyGraph", addToggle(WebhookSec, "Include Hourly Graph", true, function(val)
     State.WebhookHourlyGraph = val
 end, false))
+if State.WebhookHourlyGraph == nil then
+    State.WebhookHourlyGraph = true
+end
 WebhookSec:AddButton({
     Title = "Test Webhook",
     Callback = function()
