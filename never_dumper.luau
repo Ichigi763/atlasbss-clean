@@ -1,5 +1,5 @@
--- Never Complete Multi-Snapshot Dumper
--- Saves every dump into never_dumps/dump_N_timestamp.json + never_dumps/index.json + never_all_dumps.json (never overwrites)
+-- Never Complete Multi-Snapshot Dumper (safe & filtered for Atlas + BSS)
+-- Saves every dump into never_dumps/dump_N_timestamp.json + never_dumps/index.json + never_all_dumps.json
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -12,14 +12,16 @@ local DUMP_DIR = "never_dumps"
 local INDEX_FILE = DUMP_DIR .. "/index.json"
 local MASTER_FILE = "never_all_dumps.json"
 
+local SKIP_CORE_GUIS = {
+    RobloxGui = true, TopBarApp = true, ThemeProvider = true, PurchasePrompt = true,
+    RobloxPromptGui = true, PlayerList = true, CoreScriptLocalization = true,
+    DevConsoleMaster = true, BubbleChat = true, Chat = true, TeleportGui = true,
+    HeadsetDisconnectedDialog = true, RobloxLoadingGui = true, NeverDumperUI = true,
+    NeverV03 = true, NeverMobileToggle = true, NeverConsole = true,
+}
+
 local function ensureDir()
-    if type(makefolder) == "function" and type(isfolder) == "function" then
-        pcall(function()
-            if not isfolder(DUMP_DIR) then
-                makefolder(DUMP_DIR)
-            end
-        end)
-    elseif type(makefolder) == "function" then
+    if type(makefolder) == "function" then
         pcall(makefolder, DUMP_DIR)
     end
 end
@@ -36,13 +38,20 @@ local function safeWrite(path, content)
     return ok
 end
 
--- Cycle-safe, mixed-key-safe JSON sanitizer for arbitrary Roblox/Lua tables
+local function cleanStr(s)
+    if type(s) ~= "string" then return tostring(s) end
+    -- strip control characters that can break JSONEncode
+    return (string.gsub(s, "[%z\1-\8\11\12\14-\31]", ""))
+end
+
 local function sanitizeForJson(val, depth, seen)
     depth = depth or 0
-    if depth > 7 then return "[MAX_DEPTH]" end
+    if depth > 6 then return "[MAX_DEPTH]" end
     local t = typeof(val)
-    if t == "nil" or t == "boolean" or t == "string" then
+    if t == "nil" or t == "boolean" then
         return val
+    elseif t == "string" then
+        return cleanStr(val)
     elseif t == "number" then
         if val ~= val or val == math.huge or val == -math.huge then
             return tostring(val)
@@ -58,7 +67,7 @@ local function sanitizeForJson(val, depth, seen)
     elseif t == "BrickColor" then
         return val.Name
     elseif t == "Instance" then
-        return val:GetFullName()
+        return cleanStr(val:GetFullName())
     elseif type(val) == "table" then
         seen = seen or {}
         if seen[val] then return "[CYCLE]" end
@@ -84,13 +93,13 @@ local function sanitizeForJson(val, depth, seen)
             for k, v in pairs(val) do
                 added += 1
                 if added > 200 then break end
-                out[tostring(k)] = sanitizeForJson(v, depth + 1, seen)
+                out[cleanStr(tostring(k))] = sanitizeForJson(v, depth + 1, seen)
             end
         end
         seen[val] = nil
         return out
     end
-    return tostring(val)
+    return cleanStr(tostring(val))
 end
 
 local function dumpAttributes(inst)
@@ -101,24 +110,27 @@ local function dumpAttributes(inst)
     return nil
 end
 
-local function dumpInstanceTree(root, maxDepth, depth)
+local function dumpInstanceTree(root, maxDepth, depth, nodeBudget)
     depth = depth or 0
-    if not root or depth > maxDepth then return nil end
+    nodeBudget = nodeBudget or { count = 0, limit = 2500 }
+    if not root or depth > maxDepth or nodeBudget.count >= nodeBudget.limit then return nil end
     local out = {}
     for _, ch in ipairs(root:GetChildren()) do
-        local entry = { name = ch.Name, class = ch.ClassName }
+        nodeBudget.count += 1
+        if nodeBudget.count > nodeBudget.limit then break end
+        local entry = { name = cleanStr(ch.Name), class = ch.ClassName }
         local attrs = dumpAttributes(ch)
         if attrs then entry.attrs = attrs end
 
         if ch:IsA("TextLabel") or ch:IsA("TextButton") or ch:IsA("TextBox") then
-            entry.text = ch.Text
+            entry.text = cleanStr(ch.Text)
             entry.visible = ch.Visible
             local okPos, pos = pcall(function() return ch.AbsolutePosition end)
             if okPos and pos then
                 entry.pos = { x = math.floor(pos.X), y = math.floor(pos.Y) }
             end
         elseif ch:IsA("ImageLabel") or ch:IsA("ImageButton") then
-            entry.image = ch.Image
+            entry.image = cleanStr(ch.Image)
             entry.visible = ch.Visible
         elseif ch:IsA("BillboardGui") then
             entry.enabled = ch.Enabled
@@ -129,7 +141,7 @@ local function dumpInstanceTree(root, maxDepth, depth)
         end
 
         if depth < maxDepth and #ch:GetChildren() > 0 then
-            local sub = dumpInstanceTree(ch, maxDepth, depth + 1)
+            local sub = dumpInstanceTree(ch, maxDepth, depth + 1, nodeBudget)
             if sub and #sub > 0 then entry.children = sub end
         end
         table.insert(out, entry)
@@ -146,28 +158,27 @@ local function collectAtlasAndPlayerUI()
     end
     for _, root in ipairs(candidates) do
         for _, gui in ipairs(root:GetChildren()) do
-            if gui:IsA("ScreenGui") and gui.Name ~= "NeverDumperUI" and gui.Name ~= "NeverV03" then
+            if gui:IsA("ScreenGui") and not SKIP_CORE_GUIS[gui.Name] then
                 table.insert(uiRoots, {
                     parent = root.Name,
-                    name = gui.Name,
+                    name = cleanStr(gui.Name),
                     enabled = gui.Enabled,
-                    tree = dumpInstanceTree(gui, 10, 0),
+                    tree = dumpInstanceTree(gui, 8, 0, { count = 0, limit = 2500 }),
                 })
             end
         end
     end
 
-    -- Relevant PlayerGui sections (Quests, Planters, MemoryMatch, Dapper, Shop, Buffs, Hive)
     local playerGuiSummary = {}
     local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
     local sg = pg and pg:FindFirstChild("ScreenGui")
     if sg then
         for _, child in ipairs(sg:GetChildren()) do
             table.insert(playerGuiSummary, {
-                name = child.Name,
+                name = cleanStr(child.Name),
                 class = child.ClassName,
                 visible = child:IsA("GuiObject") and child.Visible or nil,
-                tree = dumpInstanceTree(child, 5, 0),
+                tree = dumpInstanceTree(child, 3, 0, { count = 0, limit = 600 }),
             })
         end
     end
@@ -180,9 +191,9 @@ local function collectRemotes()
     for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
         if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") or desc:IsA("BindableEvent") or desc:IsA("BindableFunction") then
             table.insert(remotes, {
-                name = desc.Name,
+                name = cleanStr(desc.Name),
                 class = desc.ClassName,
-                path = desc:GetFullName(),
+                path = cleanStr(desc:GetFullName()),
             })
         end
     end
@@ -197,7 +208,7 @@ local function collectPlayerStats()
     end
     local ok, res = pcall(function() return ret:InvokeServer() end)
     if not ok or type(res) ~= "table" then
-        return { error = tostring(res) }
+        return { error = cleanStr(tostring(res)) }
     end
     return sanitizeForJson(res, 0)
 end
@@ -208,7 +219,7 @@ local function collectWorldData()
         local list = {}
         for i, ch in ipairs(inst:GetChildren()) do
             if i > maxChildren then break end
-            local item = { name = ch.Name, class = ch.ClassName }
+            local item = { name = cleanStr(ch.Name), class = ch.ClassName }
             local attrs = dumpAttributes(ch)
             if attrs then item.attrs = attrs end
             if ch:IsA("BasePart") then
@@ -217,7 +228,7 @@ local function collectWorldData()
                 item.brickColor = ch.BrickColor.Name
             end
             if maxDepth > 0 and #ch:GetChildren() > 0 then
-                item.children = dumpInstanceTree(ch, maxDepth, 1)
+                item.children = dumpInstanceTree(ch, maxDepth, 1, { count = 0, limit = 150 })
             end
             table.insert(list, item)
         end
@@ -230,7 +241,7 @@ local function collectWorldData()
         for _, hive in ipairs(honeycombs:GetChildren()) do
             local owner = hive:FindFirstChild("Owner")
             if owner and owner:IsA("ObjectValue") and owner.Value == LocalPlayer then
-                myHive = dumpInstanceTree(hive, 3, 0)
+                myHive = dumpInstanceTree(hive, 3, 0, { count = 0, limit = 400 })
                 break
             end
         end
@@ -251,11 +262,22 @@ local function collectWorldData()
     }
 end
 
+local function safeEncodePart(name, fn)
+    local okRun, data = pcall(fn)
+    if not okRun then
+        return { error = "collect_" .. name .. ": " .. cleanStr(tostring(data)) }
+    end
+    local okEnc, _ = pcall(function() return HttpService:JSONEncode(data) end)
+    if not okEnc then
+        return { error = "encode_" .. name .. "_failed" }
+    end
+    return data
+end
+
 local function takeDump(tag)
     ensureDir()
     local ts = os.time()
 
-    -- Load manifest index so we never overwrite previous dump files
     local manifest = { files = {}, count = 0 }
     local rawIdx = safeRead(INDEX_FILE)
     if rawIdx and rawIdx ~= "" then
@@ -273,15 +295,18 @@ local function takeDump(tag)
         timestamp = ts,
         tag = tag or ("page_" .. tostring(idx)),
         account = LocalPlayer and LocalPlayer.Name or "unknown",
-        ui = collectAtlasAndPlayerUI(),
-        remotes = collectRemotes(),
-        playerStats = collectPlayerStats(),
-        world = collectWorldData(),
+        ui = safeEncodePart("ui", collectAtlasAndPlayerUI),
+        remotes = safeEncodePart("remotes", collectRemotes),
+        playerStats = safeEncodePart("playerStats", collectPlayerStats),
+        world = safeEncodePart("world", collectWorldData),
     }
 
     local okOne, oneJson = pcall(function() return HttpService:JSONEncode(snapshot) end)
+    local wroteOk = false
     if okOne and oneJson then
-        safeWrite(fileName, oneJson)
+        wroteOk = safeWrite(fileName, oneJson)
+    else
+        safeWrite(DUMP_DIR .. "/last_error.txt", tostring(oneJson))
     end
 
     table.insert(manifest.files, {
@@ -289,6 +314,8 @@ local function takeDump(tag)
         file = fileName,
         timestamp = ts,
         tag = snapshot.tag,
+        wrote = wroteOk,
+        bytes = okOne and oneJson and #oneJson or 0,
     })
     manifest.count = #manifest.files
     local okMan, manJson = pcall(function() return HttpService:JSONEncode(manifest) end)
@@ -296,7 +323,6 @@ local function takeDump(tag)
         safeWrite(INDEX_FILE, manJson)
     end
 
-    -- Also append to never_all_dumps.json so one file has every snapshot too
     local master = { dumps = {} }
     local rawMaster = safeRead(MASTER_FILE)
     if rawMaster and rawMaster ~= "" then
@@ -311,10 +337,9 @@ local function takeDump(tag)
         safeWrite(MASTER_FILE, allJson)
     end
 
-    return idx, fileName
+    return idx, fileName, wroteOk, okOne and oneJson and #oneJson or 0
 end
 
--- Floating UI with Tag input + DUMP NOW button
 local parentGui = (type(gethui) == "function" and select(2, pcall(gethui))) or CoreGui
 local old = parentGui:FindFirstChild("NeverDumperUI")
 if old then old:Destroy() end
@@ -325,7 +350,7 @@ sg.ResetOnSpawn = false
 sg.Parent = parentGui
 
 local box = Instance.new("Frame")
-box.Size = UDim2.fromOffset(185, 74)
+box.Size = UDim2.fromOffset(195, 74)
 box.Position = UDim2.new(0, 14, 0.5, -37)
 box.BackgroundColor3 = Color3.fromRGB(24, 26, 32)
 box.BorderSizePixel = 0
@@ -356,7 +381,7 @@ btn.Position = UDim2.fromOffset(6, 36)
 btn.BackgroundColor3 = Color3.fromRGB(41, 74, 122)
 btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 btn.Font = Enum.Font.GothamBold
-btn.TextSize = 12
+btn.TextSize = 11
 btn.Text = "DUMP ALL NOW"
 btn.Parent = box
 local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(0, 6); c2.Parent = btn
@@ -364,8 +389,8 @@ local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(0, 6); c2.Parent
 btn.MouseButton1Click:Connect(function()
     btn.Text = "DUMPING..."
     local tag = tagBox.Text ~= "" and tagBox.Text or nil
-    local idx, fname = takeDump(tag)
-    btn.Text = "SAVED #" .. tostring(idx) .. " (" .. tostring(fname) .. ")"
+    local idx, _, wroteOk, bytes = takeDump(tag)
+    btn.Text = (wroteOk and "OK #" .. tostring(idx) .. " (" .. math.floor(bytes / 1024) .. "KB)" or "ERR #" .. tostring(idx))
     task.delay(2.5, function()
         if btn and btn.Parent then
             btn.Text = "DUMP ALL NOW (#" .. tostring(idx + 1) .. ")"
