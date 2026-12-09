@@ -5249,11 +5249,11 @@ function Engine:GetPlanterTimers(): { string }
 end
 
 stepAutoPlanters = function()
-    if not State.AutoPlanters or Engine._converting or Engine._isMoving then
+    if not State.AutoPlanters or Engine._converting then
         return
     end
     local now = os.clock()
-    if now - (Engine._lastPlanterStepAt or 0) < 10 then
+    if now - (Engine._lastPlanterStepAt or 0) < 2.5 then
         return
     end
     Engine._lastPlanterStepAt = now
@@ -5275,28 +5275,39 @@ stepAutoPlanters = function()
         noSmoke = State.CycleNoSmoke == true
     end
 
-    -- 1. Harvest ready planters
+    -- 1. Harvest ready planters (cancels active field token walk so it actually goes to harvest)
     for idx, b in ipairs(bulbs) do
         local slotHarvEnabled = if method == "Manual" then State["PlanterHarvest" .. math.min(idx, 3)] == true else true
         local slotHarvPct = if method == "Manual" then (tonumber(State["PlanterHarvVal" .. math.min(idx, 3)]) or 100) else harvPct
         local slotNoSmoke = if method == "Manual" then State["PlanterNoSmoke" .. math.min(idx, 3)] == true else noSmoke
         if slotHarvEnabled and b.pct >= slotHarvPct and not (slotNoSmoke and b.smoking) then
             local targetPos = b.bulb.Position
-            if (hrp.Position - targetPos).Magnitude > 10 then
+            if (hrp.Position - targetPos).Magnitude > 12 then
+                if Engine._isMoving then
+                    Engine:CancelMovement()
+                end
                 dispatchMove(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
                 return
             end
             local didCollect = false
+            local plantersFolder = Workspace:FindFirstChild("Planters")
+            if plantersFolder then
+                for _, desc in ipairs(plantersFolder:GetDescendants()) do
+                    if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+                        local pPos = desc.Parent and getInstancePosition(desc.Parent)
+                        if not pPos or (pPos - targetPos).Magnitude <= 20 then
+                            if pcall(fireproximityprompt, desc) then
+                                didCollect = true
+                            end
+                        end
+                    end
+                end
+            end
             local events = ReplicatedStorage:FindFirstChild("Events")
             local collectEv = events and events:FindFirstChild("PlanterModelCollect")
             if collectEv and collectEv:IsA("RemoteEvent") then
-                didCollect = pcall(function() collectEv:FireServer(b.name) end)
-            end
-            for _, desc in ipairs(b.bulb:GetDescendants()) do
-                if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                    if pcall(fireproximityprompt, desc) then
-                        didCollect = true
-                    end
+                if pcall(function() collectEv:FireServer(b.name) end) then
+                    didCollect = true
                 end
             end
             if didCollect then
@@ -5307,6 +5318,10 @@ stepAutoPlanters = function()
             end
             return
         end
+    end
+
+    if Engine._isMoving then
+        return
     end
 
     -- 2. Plant if slots available (< 3)
@@ -7355,9 +7370,6 @@ appendConsoleLog("Never " .. NEVER_VERSION .. " initialized")
 
 setShowConsole = function(val)
     State.ShowConsole = val
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("DevConsoleVisible", val)
-    end)
     if val then
         if not consoleGui then
             local sg = Instance.new("ScreenGui")
@@ -7382,24 +7394,24 @@ setShowConsole = function(val)
             hdr.Parent = win
             local title = Instance.new("TextLabel")
             title.Position = UDim2.fromOffset(8, 0)
-            title.Size = UDim2.new(1, -70, 1, 0)
+            title.Size = UDim2.new(1, -36, 1, 0)
             title.BackgroundTransparency = 1
             title.Font = Enum.Font.GothamBold
             title.TextSize = 12
             title.TextColor3 = Color3.new(1, 1, 1)
             title.TextXAlignment = Enum.TextXAlignment.Left
-            title.Text = "Atlas / Never Console"
+            title.Text = "Never Console"
             title.Parent = hdr
-            local clr = Instance.new("TextButton")
-            clr.Position = UDim2.new(1, -56, 0, 3)
-            clr.Size = UDim2.fromOffset(50, 18)
-            clr.BackgroundColor3 = Color3.fromRGB(30, 32, 36)
-            clr.BorderSizePixel = 0
-            clr.Font = Enum.Font.GothamBold
-            clr.TextSize = 11
-            clr.TextColor3 = Color3.new(1, 1, 1)
-            clr.Text = "Clear"
-            clr.Parent = hdr
+            local closeBtn = Instance.new("TextButton")
+            closeBtn.Position = UDim2.new(1, -24, 0, 3)
+            closeBtn.Size = UDim2.fromOffset(20, 18)
+            closeBtn.BackgroundColor3 = Color3.fromRGB(30, 32, 36)
+            closeBtn.BorderSizePixel = 0
+            closeBtn.Font = Enum.Font.GothamBold
+            closeBtn.TextSize = 11
+            closeBtn.TextColor3 = Color3.new(1, 1, 1)
+            closeBtn.Text = "X"
+            closeBtn.Parent = hdr
             local scr = Instance.new("ScrollingFrame")
             scr.Position = UDim2.fromOffset(4, 28)
             scr.Size = UDim2.new(1, -8, 1, -32)
@@ -7411,10 +7423,12 @@ setShowConsole = function(val)
             list.SortOrder = Enum.SortOrder.LayoutOrder
             list.Padding = UDim.new(0, 2)
             list.Parent = scr
-            clr.MouseButton1Click:Connect(function()
-                consoleLogs = {}
-                for _, ch in ipairs(scr:GetChildren()) do
-                    if ch:IsA("TextLabel") then ch:Destroy() end
+            closeBtn.MouseButton1Click:Connect(function()
+                setShowConsole(false)
+                if showConsoleToggle then
+                    pcall(function()
+                        showConsoleToggle:Set(false, true)
+                    end)
                 end
             end)
             consoleScroll = scr
