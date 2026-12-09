@@ -4609,12 +4609,15 @@ local function stepAutoFarm()
         end
     end
 
-    -- 5. Move to active field / sprout if outside bounds
+    -- 5. Move to active field / sprout only if actually outside bounds (generous margin; walk back if nearby, tween only if far)
+    local localRel = fieldCFrame:PointToObjectSpace(hrp.Position)
+    local halfX = math.max(fieldSize.X * 0.5, 25)
+    local halfZ = math.max(fieldSize.Z * 0.5, 25)
     local horizontalDistToField = Vector3.new(hrp.Position.X - fieldCFrame.Position.X, 0, hrp.Position.Z - fieldCFrame.Position.Z).Magnitude
     local verticalDistToField = math.abs(hrp.Position.Y - fieldCFrame.Position.Y)
-    local fieldRadius = math.max(fieldSize.X, fieldSize.Z) * 0.5
+    local farOutsideField = math.abs(localRel.X) > (halfX + 14) or math.abs(localRel.Z) > (halfZ + 14) or verticalDistToField > 24
 
-    if horizontalDistToField > fieldRadius + 5 or verticalDistToField > 24 then
+    if farOutsideField then
         if State.UsePortals and horizontalDistToField > 180 and (os.clock() - (Engine._lastPortalAt or 0) >= 25) then
             local portalPos, portalInst = getNearestPortal(fieldCFrame.Position, hrp.Position)
             if portalPos and portalInst then
@@ -4677,7 +4680,11 @@ local function stepAutoFarm()
                 return
             end
         end
-        dispatchMove(fieldCFrame)
+        if horizontalDistToField <= 65 and verticalDistToField <= 16 then
+            dispatchMove(fieldCFrame, "Walk")
+        else
+            dispatchMove(fieldCFrame)
+        end
         return
     end
 
