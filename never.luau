@@ -196,7 +196,7 @@ function NeverUI:CreateWindow(options)
 	local tabScroll = create("ScrollingFrame", {
 		Name = "ScrollingFrame",
 		Position = UDim2.fromOffset(5, 5),
-		Size = UDim2.fromScale(1, 1),
+		Size = UDim2.new(1, -5, 1, -5),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 2,
@@ -257,6 +257,21 @@ function NeverUI:CreateWindow(options)
 	local function track(conn)
 		table.insert(Window._connections, conn)
 		return conn
+	end
+
+	local function getGuiInset()
+		if not screenGui.IgnoreGuiInset or not GuiService then
+			return 0, 0
+		end
+		local ok, topLeftInset = pcall(function()
+			return GuiService:GetGuiInset()
+		end)
+		if ok and topLeftInset then
+			local ix = type(topLeftInset.X) == "number" and topLeftInset.X or 0
+			local iy = type(topLeftInset.Y) == "number" and topLeftInset.Y or 0
+			return ix, iy
+		end
+		return 0, 0
 	end
 
 	local TAB_MATCH_TEXT = Color3.fromRGB(255, 255, 255)
@@ -419,12 +434,16 @@ function NeverUI:CreateWindow(options)
 			resizing = true
 		end
 	end))
+	local savedHeight = 400
+	local windowOpen = true
+	local sizeTween = nil
 	track(UserInputService.InputChanged:Connect(function(input)
 		if not resizing then return end
 		local mouse = UserInputService:GetMouseLocation()
 		local x = mouse.X - main.AbsolutePosition.X
 		local y = mouse.Y - main.AbsolutePosition.Y
 		if x >= 500 and y >= 300 then
+			savedHeight = y
 			main.Size = UDim2.fromOffset(x, y)
 		end
 	end))
@@ -434,15 +453,20 @@ function NeverUI:CreateWindow(options)
 		end
 	end))
 
-	local savedHeight = 400
 	local function setWindowOpen(open)
-		indicator.Rotation = open and 90 or 180
-		if open then
-			TweenService:Create(main, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { Size = UDim2.new(0, main.AbsoluteSize.X, 0, savedHeight) }):Play()
-		else
-			savedHeight = main.AbsoluteSize.Y
-			TweenService:Create(main, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { Size = UDim2.new(0, main.AbsoluteSize.X, 0, 25) }):Play()
+		open = open == true
+		if open == windowOpen then
+			return
 		end
+		windowOpen = open
+		indicator.Rotation = open and 90 or 180
+		if sizeTween then
+			pcall(function() sizeTween:Cancel() end)
+			sizeTween = nil
+		end
+		local targetHeight = open and savedHeight or 25
+		sizeTween = TweenService:Create(main, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { Size = UDim2.new(0, main.AbsoluteSize.X, 0, targetHeight) })
+		sizeTween:Play()
 		sidebar.Visible = open
 		resize.Visible = open
 		for _, tab in ipairs(Window._tabs) do
@@ -452,7 +476,7 @@ function NeverUI:CreateWindow(options)
 		end
 	end
 	indicator.MouseButton1Click:Connect(function()
-		setWindowOpen(main.AbsoluteSize.Y <= 26)
+		setWindowOpen(not windowOpen)
 	end)
 
 	function Window:Notify(titleText, text, duration)
@@ -762,6 +786,7 @@ function NeverUI:CreateWindow(options)
 					Size = cfg.Full and UDim2.new(1, -15, 0, 20) or UDim2.fromOffset(tonumber(cfg.Width) or 200, 20),
 					BackgroundColor3 = C.Control,
 					BorderSizePixel = 0,
+					ClipsDescendants = true,
 				}, box)
 				corner(frame, 4)
 
@@ -921,13 +946,13 @@ function NeverUI:CreateWindow(options)
 				create("TextLabel", {
 					Name = "Title",
 					Position = UDim2.new(0, 0, 0.5, -10),
-					Size = UDim2.new(0, 0, 0, 20),
-					AutomaticSize = Enum.AutomaticSize.X,
+					Size = UDim2.new(1, -48, 0, 20),
 					BackgroundTransparency = 1,
 					Font = Enum.Font.GothamBold,
 					Text = "   " .. sliderTitle,
 					TextColor3 = C.Muted,
 					TextSize = 13,
+					TextTruncate = Enum.TextTruncate.AtEnd,
 					TextXAlignment = Enum.TextXAlignment.Left,
 				}, frame)
 
@@ -957,16 +982,8 @@ function NeverUI:CreateWindow(options)
 				local savedScrolling = nil
 
 				local function getGuiInsetX()
-					if not screenGui.IgnoreGuiInset or not GuiService then
-						return 0
-					end
-					local ok, topLeftInset = pcall(function()
-						return GuiService:GetGuiInset()
-					end)
-					if ok and topLeftInset and type(topLeftInset.X) == "number" then
-						return topLeftInset.X
-					end
-					return 0
+					local insetX = getGuiInset()
+					return insetX
 				end
 
 				local function setDragging(active, touchInput)
@@ -1253,9 +1270,12 @@ function NeverUI:CreateWindow(options)
 				track(UserInputService.InputBegan:Connect(function(input)
 					if isOpen and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 						local p = input.Position
+						local insetX, insetY = getGuiInset()
+						local px = p.X + insetX
+						local py = p.Y + insetY
 						local fp = frame.AbsolutePosition
 						local fs = frame.AbsoluteSize
-						if p.X < fp.X or p.X > fp.X + fs.X or p.Y < fp.Y or p.Y > fp.Y + fs.Y then
+						if px < fp.X or px > fp.X + fs.X or py < fp.Y or py > fp.Y + fs.Y then
 							setOpen(false)
 						end
 					end
@@ -1440,7 +1460,7 @@ function NeverUI:CreateWindow(options)
 			Tab._active = true
 			Window._activeTab = Tab
 			for _, column in pairs(Tab._columns) do
-				column.scroll.Visible = true
+				column.scroll.Visible = windowOpen
 			end
 			Window.ApplyFilter(true)
 		end
@@ -1605,6 +1625,9 @@ local State = {
     PlanterHarvest2 = false, PlanterPlant2 = false, PlanterNoSmoke2 = false, PlanterName2 = "Plastic Planter", PlanterField2 = "Dandelion Field", PlanterHarvPct2 = true, PlanterHarvVal2 = 100,
     PlanterHarvest3 = false, PlanterPlant3 = false, PlanterNoSmoke3 = false, PlanterName3 = "Plastic Planter", PlanterField3 = "Dandelion Field", PlanterHarvPct3 = true, PlanterHarvVal3 = 100,
     NectarNoSmoke = false, NectarIgnoreDeg = true, NectarAllowedPlanters = {}, NectarAllowedFields = {}, NectarHarvPct = true, NectarHarvVal = 100,
+    FarmNectar_Comforting = true, FarmNectar_Motivating = true, FarmNectar_Satisfying = true, FarmNectar_Refreshing = true, FarmNectar_Invigorating = true,
+    NectarPriority_Comforting = 1, NectarPriority_Motivating = 2, NectarPriority_Satisfying = 3, NectarPriority_Refreshing = 4, NectarPriority_Invigorating = 5,
+    NectarMinHours_Comforting = 16, NectarMinHours_Motivating = 16, NectarMinHours_Satisfying = 16, NectarMinHours_Refreshing = 16, NectarMinHours_Invigorating = 16,
     CycleHarvPct = true, CycleHarvVal = 100, CycleNoSmoke = false,
     CyclePlanter1 = "None", CycleField1 = "Dandelion Field",
     CyclePlanter2 = "None", CycleField2 = "Dandelion Field",
@@ -1662,6 +1685,9 @@ local State = {
     AutoDeleteStickers = false,
     GatherInterrupt = true,
     UsePortals = false,
+    AutoToys = false,
+    AutoBoosters = false,
+    ToysGatherInterrupt = true,
     AutoGummyBeacon = false,
 }
 
@@ -1731,6 +1757,17 @@ local FIELD_FALLBACKS: { [string]: CFrame } = {
     ["Mountain Top Field"] = CFrame.new(77, 176, -165),
     ["Pepper Patch"] = CFrame.new(-488, 123, 535),
     ["Coconut Field"] = CFrame.new(-254, 71, 469),
+}
+
+local FIELD_COLORS: { [string]: string } = {
+    ["Blue Flower Field"] = "Blue",
+    ["Bamboo Field"] = "Blue",
+    ["Pine Tree Forest"] = "Blue",
+    ["Stump Field"] = "Blue",
+    ["Mushroom Field"] = "Red",
+    ["Strawberry Field"] = "Red",
+    ["Rose Field"] = "Red",
+    ["Pepper Patch"] = "Red",
 }
 
 -- Janitor-style Cleanup Manager
@@ -1813,12 +1850,17 @@ local Engine = {
     _activeCombatMob = nil :: { keyword: string, pos: Vector3, at: number }?,
     _bossLoot = nil :: { pos: Vector3, radius: number, killedAt: number?, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean, ignoreTreats: boolean? }?,
     _questField = nil :: string?,
-    _questCacheAt = 0,
-    _lastPlanterStepAt = 0,
+    _questCacheAt = nil :: number?,
+    _lastPlanterStepAt = nil :: number?,
     _degradedFields = {} :: { [string]: number },
     _questStats = nil :: any,
     _questRefreshing = false,
+    _questRefreshGen = 0,
     _questClaimAt = 0,
+    _cachedBeeCount = nil :: number?,
+    _cachedBeeCountAt = nil :: number?,
+    _toyLastFired = {} :: { [string]: number },
+    _lastBoosterAt = nil :: number?,
     _lastActiveSproutField = nil :: string?,
     _lastActiveSproutAt = 0,
     _sproutLootField = nil :: string?,
@@ -2653,13 +2695,17 @@ local SPROUT_RARITY_RANK: { [string]: number } = {
 
 local function getPlayerBeeCount(): number
     local now = os.clock()
-    if Engine._cachedBeeCount and (now - (Engine._cachedBeeCountAt or 0)) < 10 then
+    if Engine._cachedBeeCount and Engine._cachedBeeCount > 0 and Engine._cachedBeeCountAt and (now - Engine._cachedBeeCountAt) < 10 then
         return Engine._cachedBeeCount
     end
-    if type(Engine._questStats) == "table" and type(Engine._questStats.UnlockedCells) == "number" and Engine._questStats.UnlockedCells > 0 then
-        Engine._cachedBeeCount = Engine._questStats.UnlockedCells
-        Engine._cachedBeeCountAt = now
-        return Engine._questStats.UnlockedCells
+    local statsLoadedZero = false
+    if type(Engine._questStats) == "table" and type(Engine._questStats.UnlockedCells) == "number" then
+        if Engine._questStats.UnlockedCells > 0 then
+            Engine._cachedBeeCount = Engine._questStats.UnlockedCells
+            Engine._cachedBeeCountAt = now
+            return Engine._questStats.UnlockedCells
+        end
+        statsLoadedZero = true
     end
     local honeycombs = Workspace:FindFirstChild("Honeycombs")
     if honeycombs and LocalPlayer then
@@ -2680,9 +2726,13 @@ local function getPlayerBeeCount(): number
                         Engine._cachedBeeCountAt = now
                         return count
                     end
+                    return Engine._cachedBeeCount or 0
                 end
             end
         end
+    end
+    if statsLoadedZero then
+        return Engine._cachedBeeCount or 0
     end
     return Engine._cachedBeeCount or 50
 end
@@ -2754,24 +2804,33 @@ end
 -- Non-blocking: the InvokeServer refresh runs in its own thread, never in Heartbeat
 local function getQuestTargetField(): string?
     local now = os.clock()
-    if now - (Engine._questCacheAt or 0) >= QUEST_REFRESH_INTERVAL and not Engine._questRefreshing then
+    if (not Engine._questCacheAt or (now - Engine._questCacheAt) >= QUEST_REFRESH_INTERVAL) and not Engine._questRefreshing then
         Engine._questCacheAt = now
         Engine._questRefreshing = true
+        Engine._questRefreshGen = (Engine._questRefreshGen or 0) + 1
+        local gen = Engine._questRefreshGen
         task.delay(6, function()
-            if Engine._questRefreshing and (os.clock() - (Engine._questCacheAt or 0)) >= 5.5 then
+            if Engine._questRefreshGen == gen and Engine._questRefreshing then
                 Engine._questRefreshing = false
             end
         end)
         task.spawn(function()
             local events = ReplicatedStorage:FindFirstChild("Events")
             local retrieve = events and events:FindFirstChild("RetrievePlayerStats")
+            local fetchedStats: any = nil
             if retrieve and retrieve:IsA("RemoteFunction") then
                 local ok, stats = pcall(function()
                     return retrieve:InvokeServer()
                 end)
                 if ok and type(stats) == "table" then
-                    Engine._questStats = stats
+                    fetchedStats = stats
                 end
+            end
+            if Engine._questRefreshGen ~= gen then
+                return
+            end
+            if fetchedStats then
+                Engine._questStats = fetchedStats
             end
             Engine._questField = pickQuestField()
             Engine._questRefreshing = false
@@ -4925,7 +4984,44 @@ local function stepAutoSprinkler()
     end
 end
 
-local lastToyAttempt = 0
+local function parseTimerSeconds(txt: string): number
+    local h, m, s = string.match(txt, "(%d+):(%d+):(%d+)")
+    if h and m and s then
+        return (tonumber(h) or 0) * 3600 + (tonumber(m) or 0) * 60 + (tonumber(s) or 0)
+    end
+    local m2, s2 = string.match(txt, "(%d+):(%d+)")
+    if m2 and s2 then
+        return (tonumber(m2) or 0) * 60 + (tonumber(s2) or 0)
+    end
+    local sOnly = string.match(txt, "^%s*(%d+)s%s*$")
+    if sOnly then
+        return tonumber(sOnly) or math.huge
+    end
+    return math.huge
+end
+
+local BOOSTER_STAGGER = 900 -- 15m boost duration: avoid burning all boosters at once
+
+local TOY_COOLDOWNS: { [string]: number } = {
+    ["Gummy Beacon"] = 14400,
+    ["Wealth Clock"] = 3600,
+    ["Honeystorm"] = 14400,
+    ["Sprout Summoner"] = 57600,
+    ["Mythic Meteor Shower"] = 79200,
+    ["Blueberry Dispenser"] = 14400,
+    ["Honey Dispenser"] = 3600,
+    ["Strawberry Dispenser"] = 14400,
+    ["Treat Dispenser"] = 3600,
+    ["Coconut Dispenser"] = 14400,
+    ["Free Ant Pass Dispenser"] = 7200,
+    ["Free Robo Pass Dispenser"] = 79200,
+    ["Free Royal Jelly Dispenser"] = 79200,
+    ["Glue Dispenser"] = 79200,
+    ["Field Booster"] = 2700,
+    ["Blue Field Booster"] = 2700,
+    ["Red Field Booster"] = 2700,
+}
+
 local TOY_TOGGLES = {
     { key = "AutoGummyBeacon", toy = "Gummy Beacon" },
     { key = "AutoWealthClock", toy = "Wealth Clock" },
@@ -4941,31 +5037,112 @@ local TOY_TOGGLES = {
     { key = "Toy_RoboPassDispenser", toy = "Free Robo Pass Dispenser" },
     { key = "Toy_RoyalJellyDispenser", toy = "Free Royal Jelly Dispenser" },
     { key = "Toy_GlueDispenser", toy = "Glue Dispenser" },
-    { key = "AutoBoosters", toy = "Field Booster" },
-    { key = "AutoBoosters", toy = "Blue Field Booster" },
-    { key = "AutoBoosters", toy = "Red Field Booster" },
 }
 
+local function isToyOnWorldCooldown(toyName: string): boolean
+    local toys = Workspace:FindFirstChild("Toys")
+    local toyModel = toys and toys:FindFirstChild(toyName)
+    if not toyModel then
+        return false
+    end
+    for _, desc in ipairs(toyModel:GetDescendants()) do
+        if desc:IsA("TextLabel") and desc.Visible then
+            local bb = desc:FindFirstAncestorWhichIsA("BillboardGui")
+            local sg = desc:FindFirstAncestorWhichIsA("SurfaceGui")
+            local guiOk = (not bb or bb.Enabled) and (not sg or sg.Enabled)
+            if guiOk then
+                local secs = parseTimerSeconds(desc.Text or "")
+                if secs < math.huge and secs > 0 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function isToyReady(toyName: string, now: number): boolean
+    local lastFired = Engine._toyLastFired[toyName]
+    local cooldown = TOY_COOLDOWNS[toyName] or 300
+    if lastFired and (now - lastFired) < cooldown then
+        return false
+    end
+    return not isToyOnWorldCooldown(toyName)
+end
+
+local function getEligibleBoosters(): { string }
+    if State.AutoQuest then
+        return { "Field Booster", "Blue Field Booster", "Red Field Booster" }
+    end
+    local wantBlue = false
+    local wantRed = false
+    local function markField(fieldName: any)
+        if type(fieldName) == "string" and fieldName ~= "" and fieldName ~= "None" then
+            local color = FIELD_COLORS[fieldName]
+            if color == "Blue" then
+                wantBlue = true
+            elseif color == "Red" then
+                wantRed = true
+            end
+        end
+    end
+    markField(State.SelectedField or "Sunflower Field")
+    if State.FarmMultipleFields then
+        markField(State.Field2)
+        markField(State.Field3)
+    end
+    local out = {}
+    if wantBlue then
+        table.insert(out, "Blue Field Booster")
+    end
+    if wantRed then
+        table.insert(out, "Red Field Booster")
+    end
+    table.insert(out, "Field Booster")
+    return out
+end
+
+function Engine:ResetToyTimers()
+    table.clear(self._toyLastFired)
+    self._lastBoosterAt = nil
+end
+
 local function stepToys()
+    local autoToys = State.AutoToys == true
+    local autoBoosters = State.AutoBoosters == true
+    if not autoToys and not autoBoosters then
+        return
+    end
     -- GatherInterrupt off means toys wait for a quiet moment instead of cutting the gather
     if State.ToysGatherInterrupt == false and (Engine._isMoving or Engine._converting) then
         return
     end
-    local now = os.clock()
-    if now - lastToyAttempt < 30 then
-        return
-    end
-    lastToyAttempt = now
     local events = ReplicatedStorage:FindFirstChild("Events")
     local toyEvent = events and events:FindFirstChild("ToyEvent")
     if not toyEvent or not toyEvent:IsA("RemoteEvent") then
         return
     end
-    for _, entry in ipairs(TOY_TOGGLES) do
-        if State[entry.key] then
-            pcall(function()
-                toyEvent:FireServer(entry.toy)
-            end)
+    local now = os.clock()
+    if autoToys then
+        for _, entry in ipairs(TOY_TOGGLES) do
+            if State[entry.key] and isToyReady(entry.toy, now) then
+                Engine._toyLastFired[entry.toy] = now
+                pcall(function()
+                    toyEvent:FireServer(entry.toy)
+                end)
+            end
+        end
+    end
+    if autoBoosters and (not Engine._lastBoosterAt or (now - Engine._lastBoosterAt) >= BOOSTER_STAGGER) then
+        for _, booster in ipairs(getEligibleBoosters()) do
+            if isToyReady(booster, now) then
+                Engine._toyLastFired[booster] = now
+                Engine._lastBoosterAt = now
+                pcall(function()
+                    toyEvent:FireServer(booster)
+                end)
+                break
+            end
         end
     end
 end
@@ -4985,12 +5162,14 @@ function Engine:Start()
     self._sprinklersPlaced = 0
     self._lastSprinklerAt = 0
     self._cannonDisabled = false
+    self._questRefreshGen = (self._questRefreshGen or 0) + 1
+    local startGen = self._questRefreshGen
     task.spawn(function()
         local events = ReplicatedStorage:FindFirstChild("Events")
         local ret = events and events:FindFirstChild("RetrievePlayerStats")
         if ret and ret:IsA("RemoteFunction") then
             local ok, res = pcall(function() return ret:InvokeServer() end)
-            if ok and type(res) == "table" then
+            if ok and type(res) == "table" and Engine._questRefreshGen == startGen then
                 Engine._questStats = res
             end
         end
@@ -5067,7 +5246,9 @@ function Engine:Stop()
     table.clear(self._collectedTokens)
     self._activeCombatMob = nil
     self._bossLoot = nil
+    self._questRefreshGen = (self._questRefreshGen or 0) + 1
     self._questRefreshing = false
+    self._questCacheAt = nil
     self._tokenLinkSkipPart = nil
 
     local hum = getHumanoid()
@@ -5108,21 +5289,6 @@ function Engine:GetSpawnerTimers(): { [string]: string }
         local bestTimer: string? = nil
         local bestSecs = math.huge
         local foundAny = false
-        local function parseTimerSeconds(txt: string): number
-            local h, m, s = string.match(txt, "(%d+):(%d+):(%d+)")
-            if h and m and s then
-                return (tonumber(h) or 0) * 3600 + (tonumber(m) or 0) * 60 + (tonumber(s) or 0)
-            end
-            local m2, s2 = string.match(txt, "(%d+):(%d+)")
-            if m2 and s2 then
-                return (tonumber(m2) or 0) * 60 + (tonumber(s2) or 0)
-            end
-            local sOnly = string.match(txt, "^%s*(%d+)s%s*$")
-            if sOnly then
-                return tonumber(sOnly) or math.huge
-            end
-            return math.huge
-        end
         for _, spawner in ipairs(spawners:GetChildren()) do
             local nameLower = string.lower(spawner.Name)
             local matched = false
@@ -5201,6 +5367,106 @@ local NECTAR_BEST_FIELDS: { [string]: { string } } = {
     Invigorating = { "Pepper Patch", "Mountain Top Field", "Cactus Field", "Clover Field" },
 }
 
+local NECTAR_NAMES = { "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }
+
+local NECTAR_PLANTER_ORDER: { [string]: { string } } = {
+    Blue = {
+        "Hydroponic Planter",
+        "Blue Clay Planter",
+        "The Planter Of Plenty",
+        "Petal Planter",
+        "Pesticide Planter",
+        "Candy Planter",
+        "Tacky Planter",
+        "Plastic Planter",
+    },
+    Red = {
+        "Heat-Treated Planter",
+        "Red Clay Planter",
+        "The Planter Of Plenty",
+        "Petal Planter",
+        "Pesticide Planter",
+        "Candy Planter",
+        "Tacky Planter",
+        "Plastic Planter",
+    },
+    White = {
+        "The Planter Of Plenty",
+        "Petal Planter",
+        "Pesticide Planter",
+        "Candy Planter",
+        "Tacky Planter",
+        "Plastic Planter",
+    },
+}
+
+local function normalizePlanterName(name: string): string
+    local cleaned = string.lower(string.gsub(name, "%s+", ""))
+    cleaned = string.gsub(cleaned, "planter$", "")
+    return cleaned
+end
+
+local function getCurrentNectarHours(necName: string): number?
+    local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    if not sg then
+        return nil
+    end
+    for _, desc in ipairs(sg:GetDescendants()) do
+        if desc:IsA("TextLabel") and desc.Visible and type(desc.Text) == "string" then
+            if string.find(desc.Text, necName, 1, true) then
+                local secs = parseTimerSeconds(desc.Text)
+                if secs < math.huge then
+                    return secs / 3600
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function pickBestNectarPlanter(fieldName: string, activePlanters: { [string]: boolean }): string?
+    local allowedRaw = State.NectarAllowedPlanters
+    local allowedList: { string } = {}
+    local allowedSet: { [string]: boolean } = {}
+    if type(allowedRaw) == "table" then
+        for k, v in pairs(allowedRaw) do
+            if type(k) == "number" and type(v) == "string" and v ~= "" and v ~= "None" then
+                if not allowedSet[v] then
+                    allowedSet[v] = true
+                    table.insert(allowedList, v)
+                end
+            elseif type(k) == "string" and v == true and k ~= "" and k ~= "None" then
+                if not allowedSet[k] then
+                    allowedSet[k] = true
+                    table.insert(allowedList, k)
+                end
+            end
+        end
+    end
+
+    if #allowedList == 0 then
+        if not activePlanters[normalizePlanterName("Plastic Planter")] then
+            return "Plastic Planter"
+        end
+        return nil
+    end
+
+    local color = FIELD_COLORS[fieldName] or "White"
+    local order = NECTAR_PLANTER_ORDER[color] or NECTAR_PLANTER_ORDER.White
+    for _, candidate in ipairs(order) do
+        if allowedSet[candidate] and not activePlanters[normalizePlanterName(candidate)] then
+            return candidate
+        end
+    end
+    for _, candidate in ipairs(allowedList) do
+        if not activePlanters[normalizePlanterName(candidate)] then
+            return candidate
+        end
+    end
+    return nil
+end
+
 local function getActivePlanterBulbs(): { { bulb: BasePart, pct: number, field: string, name: string, smoking: boolean } }
     local out = {}
     local plantersFolder = Workspace:FindFirstChild("Planters")
@@ -5260,7 +5526,7 @@ stepAutoPlanters = function()
         return
     end
     local now = os.clock()
-    if now - (Engine._lastPlanterStepAt or 0) < 2.5 then
+    if Engine._lastPlanterStepAt and (now - Engine._lastPlanterStepAt) < 2.5 then
         return
     end
     Engine._lastPlanterStepAt = now
@@ -5336,8 +5602,13 @@ stepAutoPlanters = function()
         return
     end
     local occupiedFields: { [string]: boolean } = {}
+    local activePlanters: { [string]: boolean } = {}
     for _, b in ipairs(bulbs) do
         occupiedFields[b.field] = true
+        local norm = normalizePlanterName(b.name)
+        if norm ~= "" then
+            activePlanters[norm] = true
+        end
     end
 
     local desiredPlanter: string? = nil
@@ -5366,13 +5637,35 @@ stepAutoPlanters = function()
             end
         end
     elseif method == "Nectar" then
-        local allowedP = type(State.NectarAllowedPlanters) == "table" and State.NectarAllowedPlanters or {}
-        local pName = if #allowedP > 0 then tostring(allowedP[1]) else "Plastic Planter"
-        for _, nec in ipairs({ "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }) do
+        local nectarCandidates: { { name: string, idx: number, prio: number, needsMore: boolean } } = {}
+        for idx, nec in ipairs(NECTAR_NAMES) do
             if State["FarmNectar_" .. nec] ~= false then
-                for _, f in ipairs(NECTAR_BEST_FIELDS[nec]) do
-                    local isDegraded = (not State.NectarIgnoreDeg) and Engine._degradedFields[f] and now < Engine._degradedFields[f]
-                    if not occupiedFields[f] and not isDegraded and isFieldUnlocked(f) and isInSelectedList(State.NectarAllowedFields, f) then
+                local prio = tonumber(State["NectarPriority_" .. nec]) or idx
+                local minHours = tonumber(State["NectarMinHours_" .. nec]) or 16
+                local curHours = getCurrentNectarHours(nec) or 0
+                table.insert(nectarCandidates, {
+                    name = nec,
+                    idx = idx,
+                    prio = prio,
+                    needsMore = curHours < minHours,
+                })
+            end
+        end
+        table.sort(nectarCandidates, function(a, b)
+            if a.needsMore ~= b.needsMore then
+                return a.needsMore
+            end
+            if a.prio ~= b.prio then
+                return a.prio < b.prio
+            end
+            return a.idx < b.idx
+        end)
+        for _, entry in ipairs(nectarCandidates) do
+            for _, f in ipairs(NECTAR_BEST_FIELDS[entry.name]) do
+                local isDegraded = (not State.NectarIgnoreDeg) and Engine._degradedFields[f] and now < Engine._degradedFields[f]
+                if not occupiedFields[f] and not isDegraded and isFieldUnlocked(f) and isInSelectedList(State.NectarAllowedFields, f) then
+                    local pName = pickBestNectarPlanter(f, activePlanters)
+                    if pName then
                         desiredPlanter = pName
                         desiredField = f
                         break
@@ -6117,11 +6410,12 @@ local FollowDropdown = registerBound("FollowPlayerName", FollowPlayer:AddDropdow
         State.FollowPlayerName = val
     end,
 }))
+local cleanupConns = {}
 pcall(function()
-    Players.PlayerAdded:Connect(function()
+    cleanupConns.playerAdded = Players.PlayerAdded:Connect(function()
         FollowDropdown:Refresh(getPlayerOptions(), State.FollowPlayerName or "None")
     end)
-    Players.PlayerRemoving:Connect(function()
+    cleanupConns.playerRemoving = Players.PlayerRemoving:Connect(function()
         task.defer(function()
             FollowDropdown:Refresh(getPlayerOptions(), State.FollowPlayerName or "None")
         end)
@@ -6146,6 +6440,13 @@ local BSS_BADGES = {
     "Dandelion", "Goo", "Honey", "Mushroom", "Pepper", "Pine Tree", "Pineapple",
     "Playtime", "Pumpkin", "Quest", "Rose", "Spider", "Strawberry", "Stump", "Sunflower",
 }
+if State.AllowedBadges == nil then
+    local allBadges = {}
+    for i, badge in ipairs(BSS_BADGES) do
+        allBadges[i] = badge
+    end
+    State.AllowedBadges = allBadges
+end
 registerBound("AllowedBadges", Badges:AddDropdown({
     Title = "Allowed Badges",
     Options = BSS_BADGES,
@@ -6371,8 +6672,16 @@ flagToggle(NectarSec, "Harvest After Time", "NectarHarvTime", false)
 NectarSec:AddSlider({ Title = "Time To Harvest (hours)", Min = 1, Max = 24, Default = 2 })
 for idx, necName in ipairs({ "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }) do
     flagToggle(NectarSec, "Farm " .. necName .. " Nectar", "FarmNectar_" .. necName, true)
-    NectarSec:AddSlider({ Title = "Priority", Min = 1, Max = 5, Default = idx })
-    NectarSec:AddSlider({ Title = "Minimum (hours)", Min = 1, Max = 24, Default = 16 })
+    local priKey = "NectarPriority_" .. necName
+    if State[priKey] == nil then
+        State[priKey] = idx
+    end
+    registerBound(priKey, NectarSec:AddSlider({ Title = "Priority", Min = 1, Max = 5, Default = State[priKey], Callback = function(v) State[priKey] = v end }))
+    local minKey = "NectarMinHours_" .. necName
+    if State[minKey] == nil then
+        State[minKey] = 16
+    end
+    registerBound(minKey, NectarSec:AddSlider({ Title = "Minimum (hours)", Min = 1, Max = 24, Default = State[minKey], Callback = function(v) State[minKey] = v end }))
 end
 CyclesSec = PlantersTab:AddSection("Cycle 1", "left", true)
 flagToggle(CyclesSec, "Harvest At Percentage", "CycleHarvPct", true)
@@ -6705,10 +7014,16 @@ local function sendDiscordWebhook(isTest)
     local curHoney = cs and cs:FindFirstChild("Honey") and cs.Honey.Value or 0
     local curPollen = cs and cs:FindFirstChild("Pollen") and cs.Pollen.Value or 0
     local curCap = cs and cs:FindFirstChild("Capacity") and cs.Capacity.Value or 0
-    local execName = (type(identifyexecutor) == "function" and select(1, identifyexecutor())) or who
+    local titleWho = who
+    if not State.AnonymousMode and type(identifyexecutor) == "function" then
+        local okExec, execName = pcall(identifyexecutor)
+        if okExec and type(execName) == "string" and execName ~= "" then
+            titleWho = execName
+        end
+    end
 
     local embed = {
-        title = "Honey Update - " .. tostring(execName),
+        title = "Honey Update - " .. tostring(titleWho),
         color = 2706042,
         fields = {
             { name = "Honey Per Hour:", value = fmtEmbedHoney(st.honeyPerHour), inline = true },
@@ -6752,16 +7067,29 @@ local function sendDiscordWebhook(isTest)
     end)
     if okBody and type(body) == "string" then
         task.spawn(function()
-            local okReq = pcall(reqFn, {
+            local okReq, res = pcall(reqFn, {
                 Url = url,
                 Method = "POST",
                 Headers = { ["Content-Type"] = "application/json" },
                 Body = body,
             })
+            local delivered = false
+            if okReq and type(res) == "table" then
+                local status = tonumber(res.StatusCode)
+                if status ~= nil then
+                    delivered = (res.Success ~= false) and status >= 200 and status <= 299
+                else
+                    delivered = res.Success == true
+                end
+            elseif okReq and res == true then
+                delivered = true
+            end
             if isTest then
-                Window:Notify("Webhook", okReq and "Test webhook sent!" or "Webhook request failed.", 3)
+                Window:Notify("Webhook", delivered and "Test webhook sent!" or "Webhook request failed.", 3)
             end
         end)
+    elseif isTest then
+        Window:Notify("Webhook", "Webhook request failed.", 3)
     end
 end
 
@@ -7097,15 +7425,18 @@ Settings:AddTextBox({
         if newName == "" or configs[selectedConfig] == nil then
             return
         end
-        configs[newName] = configs[selectedConfig]
-        if newName ~= selectedConfig then
-            configs[selectedConfig] = nil
+        local oldName = selectedConfig
+        configs[newName] = configs[oldName]
+        if newName ~= oldName then
+            configs[oldName] = nil
         end
         selectedConfig = newName
-        activeConfigName = newName
+        if activeConfigName == oldName then
+            activeConfigName = newName
+            lastSavedSnapshot = snapshotState()
+        end
         configMeta.selected = newName
         ConfigPicker:Refresh(configNameList(), selectedConfig)
-        lastSavedSnapshot = snapshotState()
         saveConfigStore()
     end,
 })
@@ -7130,12 +7461,18 @@ Settings:AddButton({
         if configs[selectedConfig] == nil then
             return
         end
-        configs[selectedConfig] = nil
+        local deletedName = selectedConfig
+        configs[deletedName] = nil
+        if next(configs) == nil then
+            configs["Preset 1"] = snapshotState()
+        end
         selectedConfig = configNameList()[1]
-        activeConfigName = selectedConfig
+        if activeConfigName == deletedName then
+            activeConfigName = selectedConfig
+            lastSavedSnapshot = snapshotState()
+        end
         configMeta.selected = selectedConfig
         ConfigPicker:Refresh(configNameList(), selectedConfig)
-        lastSavedSnapshot = snapshotState()
         saveConfigStore()
         Window:Notify("Never", "Config deleted.", 3)
     end,
@@ -7203,7 +7540,9 @@ Settings:AddDropdown({
         end
         configs[name] = snapshotState()
         selectedConfig = name
+        activeConfigName = name
         configMeta.selected = name
+        lastSavedSnapshot = snapshotState()
         ConfigPicker:Refresh(configNameList(), selectedConfig)
         saveConfigStore()
         Window:Notify("Never", "Created config: " .. tostring(name), 3)
@@ -7338,7 +7677,7 @@ end
 pcall(function()
     local GuiService = game:GetService("GuiService")
     local TeleportService = game:GetService("TeleportService")
-    GuiService.ErrorMessageChanged:Connect(function(msg)
+    cleanupConns.errorMessage = GuiService.ErrorMessageChanged:Connect(function(msg)
         if State.AutoRejoin and type(msg) == "string" and msg ~= "" then
             task.delay(2, function()
                 pcall(function()
@@ -7701,6 +8040,13 @@ end)
 if type(getgenv) == "function" then
     getgenv()._NeverDestroy = function()
         statsRunning = false
+        for k, conn in pairs(cleanupConns) do
+            pcall(function() conn:Disconnect() end)
+            cleanupConns[k] = nil
+        end
+        pcall(setDisable3DRender, false)
+        pcall(setHideOtherPlayers, false)
+        pcall(setHideBSSUI, false)
         pcall(function() NeverEngine:Stop() end)
         pcall(function() Window:Destroy() end)
         if mobileToggleGui then pcall(function() mobileToggleGui:Destroy() end) end
