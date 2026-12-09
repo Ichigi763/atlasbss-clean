@@ -1811,7 +1811,7 @@ local Engine = {
     _lastBloomCount = 0,
     _bloomPoppedUntil = 0,
     _activeCombatMob = nil :: { keyword: string, pos: Vector3, at: number }?,
-    _bossLoot = nil :: { pos: Vector3, radius: number, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean }?,
+    _bossLoot = nil :: { pos: Vector3, radius: number, killedAt: number?, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean, ignoreTreats: boolean? }?,
     _questField = nil :: string?,
     _questCacheAt = 0,
     _lastPlanterStepAt = 0,
@@ -2497,7 +2497,7 @@ local function getBestToken(
     playerPos: Vector3,
     hazards: { { pos: Vector3, radius: number } },
     sproutLootMode: boolean?,
-    lootCfg: { pos: Vector3, radius: number, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean }?
+    lootCfg: { pos: Vector3, radius: number, killedAt: number?, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean, ignoreTreats: boolean? }?
 ): (BasePart?, number)
     if not State.CollectTokens then
         return nil, -math.huge
@@ -2559,7 +2559,11 @@ local function getBestToken(
                         continue
                     end
                     local labelLower = string.lower(tokenLabel)
-                    if State.IgnoreTreats and (string.find(labelLower, "treat", 1, true) or string.find(string.lower(child.Name), "treat", 1, true)) then
+                    local skipTreats = State.IgnoreTreats or (lootCfg and lootCfg.ignoreTreats == true)
+                    local isPlainTreat = string.find(labelLower, "treat", 1, true) ~= nil
+                        or string.find(string.lower(child.Name), "treat", 1, true) ~= nil
+                        or texture == "rbxassetid://1472256444"
+                    if skipTreats and isPlainTreat and not isSelectedRare then
                         continue
                     end
                     local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
@@ -5298,7 +5302,7 @@ stepAutoPlanters = function()
             if didCollect then
                 Engine._degradedFields[b.field] = now + 3600
                 if not Engine._bossLoot then
-                    Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 8, prioTokenLink = false, noTokenLink = false }
+                    Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false, ignoreTreats = true }
                 end
             end
             return
