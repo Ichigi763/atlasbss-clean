@@ -1667,6 +1667,12 @@ local State = {
     DestroyDecorations = false,
     AntiLag = false,
 
+    -- Memory Match
+    AutoMemoryMatch = false,
+    AutoMegaMM = false,
+    AutoNightMM = false,
+    AutoExtremeMM = false,
+
     -- Player Utilities
     WalkSpeedEnabled = false,
     WalkSpeed = 50,
@@ -1880,6 +1886,11 @@ local Engine = {
     _lastPortalAt = 0,
     _lastGiftedBasicAt = 0,
     _lastStickerAt = 0,
+    _mmKnownCards = {} :: { [Instance]: string },
+    _lastMMCheckAt = 0,
+    _lastMMClickAt = 0,
+    _lastMMActiveAt = 0,
+    _mmActiveBoard = nil :: Instance?,
 }
 
 function Engine:SetState(newState: { [string]: any })
@@ -4508,6 +4519,9 @@ local function stepAutoFarm()
         Engine._converting = false
         return
     end
+    if os.clock() - (Engine._lastMMActiveAt or 0) < 2.0 then
+        return
+    end
 
     local hrp = getRootPart()
     local hum = getHumanoid()
@@ -5149,6 +5163,241 @@ end
 
 local stepAutoPlanters: () -> ()
 
+local MEMORY_MATCH_GAMES = {
+    { key = "AutoMemoryMatch", toy = "Memory Match" },
+    { key = "AutoMegaMM", toy = "Mega Memory Match" },
+    { key = "AutoNightMM", toy = "Night Memory Match" },
+    { key = "AutoExtremeMM", toy = "Extreme Memory Match" },
+}
+
+local function findOpenMemoryMatchBoard(): GuiObject?
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then
+        return nil
+    end
+    for _, gui in ipairs(pg:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled then
+            for _, desc in ipairs(gui:GetDescendants()) do
+                if desc:IsA("GuiObject") and desc.Visible then
+                    local lname = string.lower(desc.Name)
+                    if string.find(lname, "memory", 1, true) then
+                        local btnCount = 0
+                        for _, sub in ipairs(desc:GetDescendants()) do
+                            if (sub:IsA("ImageButton") or sub:IsA("TextButton")) and sub.Visible then
+                                local bname = string.lower(sub.Name)
+                                if not string.find(bname, "close", 1, true) and not string.find(bname, "exit", 1, true) then
+                                    btnCount += 1
+                                end
+                            end
+                        end
+                        if btnCount >= 4 then
+                            return desc
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function getMemoryCardSignature(card: GuiObject): (boolean, string)
+    local parts: { string } = {}
+    if card:IsA("ImageButton") and card.Image ~= "" then
+        table.insert(parts, "self:" .. card.Image)
+    end
+    for _, desc in ipairs(card:GetDescendants()) do
+        if desc:IsA("GuiObject") and desc.Visible then
+            local dname = string.lower(desc.Name)
+            if not string.find(dname, "back", 1, true) and not string.find(dname, "cover", 1, true) then
+                if (desc:IsA("ImageLabel") or desc:IsA("ImageButton")) and desc.Image ~= "" then
+                    table.insert(parts, desc.Image)
+                elseif desc:IsA("TextLabel") and desc.Text ~= "" and desc.Text ~= "?" then
+                    table.insert(parts, "txt:" .. desc.Text)
+                end
+            end
+        end
+    end
+    if #parts == 0 then
+        return false, ""
+    end
+    table.sort(parts)
+    return true, table.concat(parts, "|")
+end
+
+local function clickMemoryCard(card: GuiObject)
+    local clicked = false
+    local firesig = (getgenv and getgenv().firesignal) or (rawget(_G, "firesignal"))
+    if type(firesig) == "function" then
+        local ok = pcall(function()
+            firesig((card :: any).MouseButton1Click)
+        end)
+        if ok then
+            clicked = true
+        end
+        pcall(function()
+            firesig((card :: any).Activated)
+        end)
+    end
+    if not clicked then
+        local events = ReplicatedStorage:FindFirstChild("Events")
+        local mmEvent = events and events:FindFirstChild("MemoryMatchEvent")
+        if mmEvent and mmEvent:IsA("RemoteEvent") then
+            pcall(function()
+                mmEvent:FireServer(tonumber(card.Name) or card.Name)
+            end)
+        end
+    end
+end
+
+local function stepMemoryMatch()
+    local anyEnabled = State.AutoMemoryMatch or State.AutoMegaMM or State.AutoNightMM or State.AutoExtremeMM
+    if not anyEnabled then
+        if Engine._mmActiveBoard ~= nil then
+            table.clear(Engine._mmKnownCards)
+            Engine._mmActiveBoard = nil
+        end
+        return
+    end
+
+    local now = os.clock()
+    local board = findOpenMemoryMatchBoard()
+    if board then
+        Engine._lastMMActiveAt = now
+        if Engine._mmActiveBoard ~= board then
+            table.clear(Engine._mmKnownCards)
+            Engine._mmActiveBoard = board
+        end
+
+        local cards: { GuiObject } = {}
+        local sigCounts: { [string]: number } = {}
+        local cardSigs: { [GuiObject]: string } = {}
+        for _, desc in ipairs(board:GetDescendants()) do
+            if (desc:IsA("ImageButton") or desc:IsA("TextButton")) and desc.Visible and desc.Active then
+                local bname = string.lower(desc.Name)
+                if not string.find(bname, "close", 1, true) and not string.find(bname, "exit", 1, true) then
+                    table.insert(cards, desc)
+                    local hasFace, sig = getMemoryCardSignature(desc)
+                    if hasFace then
+                        cardSigs[desc] = sig
+                        sigCounts[sig] = (sigCounts[sig] or 0) + 1
+                    end
+                end
+            end
+        end
+
+        -- Any signature shared by > 2 cards is the shared card-back graphic
+        local faceUpSet: { [GuiObject]: string } = {}
+        for _, card in ipairs(cards) do
+            local sig = cardSigs[card]
+            if sig and (sigCounts[sig] or 0) <= 2 then
+                faceUpSet[card] = sig
+                Engine._mmKnownCards[card] = sig
+            end
+        end
+
+        if (now - (Engine._lastMMClickAt or 0)) < 0.55 then
+            return
+        end
+
+        -- Group active cards by remembered face signature
+        local bySig: { [string]: { GuiObject } } = {}
+        for _, card in ipairs(cards) do
+            local knownSig = Engine._mmKnownCards[card]
+            if knownSig then
+                local bucket = bySig[knownSig]
+                if not bucket then
+                    bucket = {}
+                    bySig[knownSig] = bucket
+                end
+                table.insert(bucket, card)
+            end
+        end
+
+        -- 1. If a known pair exists, complete it (prefer clicking the still-hidden card if one is open)
+        for _, pair in pairs(bySig) do
+            if #pair >= 2 then
+                local targetCard = pair[1]
+                if faceUpSet[pair[1]] and not faceUpSet[pair[2]] then
+                    targetCard = pair[2]
+                elseif faceUpSet[pair[2]] and not faceUpSet[pair[1]] then
+                    targetCard = pair[1]
+                elseif faceUpSet[pair[1]] and faceUpSet[pair[2]] then
+                    targetCard = nil :: any
+                end
+                if targetCard then
+                    Engine._lastMMClickAt = now
+                    clickMemoryCard(targetCard)
+                    return
+                end
+            end
+        end
+
+        -- 2. Otherwise reveal an unknown card
+        for _, card in ipairs(cards) do
+            if not Engine._mmKnownCards[card] and not faceUpSet[card] then
+                Engine._lastMMClickAt = now
+                clickMemoryCard(card)
+                return
+            end
+        end
+        return
+    end
+
+    if Engine._mmActiveBoard ~= nil then
+        table.clear(Engine._mmKnownCards)
+        Engine._mmActiveBoard = nil
+    end
+
+    if (now - (Engine._lastMMCheckAt or 0)) < 1.5 then
+        return
+    end
+    Engine._lastMMCheckAt = now
+
+    if Engine._converting or Engine._isMoving then
+        return
+    end
+
+    local hrp = getRootPart()
+    if not hrp then
+        return
+    end
+    local toysFolder = Workspace:FindFirstChild("Toys")
+    if not toysFolder then
+        return
+    end
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local toyEvent = events and events:FindFirstChild("ToyEvent")
+
+    for _, entry in ipairs(MEMORY_MATCH_GAMES) do
+        if State[entry.key] and isToyReady(entry.toy, now) then
+            local toyModel = toysFolder:FindFirstChild(entry.toy)
+            if toyModel then
+                local plat = toyModel:FindFirstChild("Platform") or toyModel
+                local pos = getInstancePosition(plat)
+                if pos then
+                    if (hrp.Position - pos).Magnitude > 14 then
+                        dispatchMove(CFrame.new(pos + Vector3.new(0, 3, 0)), nil, toyModel)
+                    else
+                        Engine._toyLastFired[entry.toy] = now
+                        if toyEvent and toyEvent:IsA("RemoteEvent") then
+                            pcall(function()
+                                toyEvent:FireServer(entry.toy)
+                            end)
+                        end
+                        local prompt = toyModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        local firePrompt = (getgenv and getgenv().fireproximityprompt) or rawget(_G, "fireproximityprompt")
+                        if prompt and type(firePrompt) == "function" then
+                            pcall(firePrompt, prompt)
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+end
+
 -- Engine Lifecycle
 function Engine:Start()
     if self._running then
@@ -5224,6 +5473,7 @@ function Engine:Start()
         stepAutoGiftedBasic()
         stepStickers()
         stepToys()
+        stepMemoryMatch()
         triggerAutoDig()
         stepAutoFarm()
     end))
@@ -5244,6 +5494,9 @@ function Engine:Stop()
     table.clear(self._trackedSpikes)
     table.clear(self._lingeringSpikes)
     table.clear(self._collectedTokens)
+    table.clear(self._mmKnownCards)
+    self._mmActiveBoard = nil
+    self._lastMMActiveAt = 0
     self._activeCombatMob = nil
     self._bossLoot = nil
     self._questRefreshGen = (self._questRefreshGen or 0) + 1
@@ -5915,6 +6168,10 @@ local STOP_ON_STOP_EVERYTHING = {
     AutoQuest = true,
     AutoToys = true,
     AutoBoosters = true,
+    AutoMemoryMatch = true,
+    AutoMegaMM = true,
+    AutoNightMM = true,
+    AutoExtremeMM = true,
     AutoConvert = true,
     ConvertBalloons = true,
     AutoHoneyMask = true,
