@@ -6403,11 +6403,10 @@ stopToggle = registerBound("StopEverything", addToggle(HomeSec, "Stop Everything
     State.StopEverything = val == true
     if val then
         NeverEngine:CancelMovement()
-        for _, ctrl in ipairs(FeatureToggles) do
-            pcall(function()
-                ctrl:Set(false, false)
-            end)
-        end
+        NeverEngine._converting = false
+        NeverEngine:SetActionStatus("Paused (Stop Everything)")
+    else
+        NeverEngine:SetActionStatus("Resumed")
     end
 end, false))
 
