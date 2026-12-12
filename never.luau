@@ -4224,6 +4224,9 @@ local function dispatchMove(targetCFrame: CFrame, forceMode: string?, targetInst
     if Engine._isMoving then
         return
     end
+    if Engine._bossLoot and now < (Engine._bossLoot.untilAt or 0) then
+        return
+    end
     Engine._isMoving = true
     Engine._moveStartedAt = os.clock()
     task.spawn(function()
@@ -4381,7 +4384,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
 
     if distToHive > 6 then
         Engine._hiveToggleFired = false
-        Engine:SetActionStatus("Лечу на улей для конвертации")
+        Engine:SetActionStatus("Moving to hive to convert")
         if not Engine._isMoving then
             dispatchMove(hiveTarget)
         end
@@ -4392,7 +4395,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
     if State.WaitBeforeConverting and not Engine._hiveToggleFired then
         if not Engine._convertWaitUntil then
             Engine._convertWaitUntil = now + (tonumber(State.ConvertWaitTime) or 15)
-            Engine:SetActionStatus("Ожидание перед конвертом")
+            Engine:SetActionStatus("Waiting before convert")
             return true
         elseif now < Engine._convertWaitUntil then
             return true
@@ -4402,7 +4405,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
         Engine._hiveToggleFired = true
         Engine._lastPollenSample = pollen
         Engine._lastPollenTime = now
-        Engine:SetActionStatus("Конвертация мёда")
+        Engine:SetActionStatus("Converting honey")
         if not isCurrentlyMakingHoney() then
             fireToggleHoneyMaking()
         end
@@ -4801,6 +4804,9 @@ local function stepAutoFarm()
     if Engine._isMoving then
         return
     end
+    if Engine._bossLoot and now < (Engine._bossLoot.untilAt or 0) then
+        return
+    end
 
     -- Determine active farming center & bounds (Sprout / Sprout Loot / Mondo / Puffshroom / Guiding Star / SelectedField)
     local field2 = State.Field2
@@ -5008,7 +5014,7 @@ local function stepAutoFarm()
                         Engine._cannonRetryAt = os.clock() + 60
                     else
                         -- Steer with Glider / Parachute toward target field (no tween)
-                        Engine:SetActionStatus("Парашют: лечу на поле")
+                        Engine:SetActionStatus("Glider: steering to field")
                         local curHum = getHumanoid()
                         if curHum then
                             task.wait(0.25)
@@ -5062,13 +5068,13 @@ local function stepAutoFarm()
 
     -- 5b. Precise Crosshair sweep (optimal TSP tour, touch-verified tracking)
     if stepPrecise(hrp, particleScan) then
-        Engine:SetActionStatus("Precise: сбор прицелов")
+        Engine:SetActionStatus("Precise: sweeping targets")
         return
     end
 
     -- 5c. Triangulate area maximizer (stretch triangle across maximum AreaRings/marks)
     if stepTriangulate(hrp, fieldCFrame.Position, fieldSize, particleScan) then
-        Engine:SetActionStatus("Triangulate: растягиваю треугольник")
+        Engine:SetActionStatus("Triangulate: maximizing area")
         return
     end
 
@@ -5570,7 +5576,7 @@ local function stepMemoryMatch()
     local board = findOpenMemoryMatchBoard()
     if board then
         Engine._lastMMActiveAt = now
-        Engine:SetActionStatus("Memory Match: играю")
+        Engine:SetActionStatus("Memory Match: solving")
         if Engine._mmActiveBoard ~= board then
             table.clear(Engine._mmKnownCards)
             Engine._mmActiveBoard = board
@@ -6026,8 +6032,12 @@ local function pickBestNectarPlanter(fieldName: string, activePlanters: { [strin
     end
 
     if #allowedList == 0 then
-        if not activePlanters[normalizePlanterName("Plastic Planter")] then
-            return "Plastic Planter"
+        local color = FIELD_COLORS[fieldName] or "White"
+        local order = NECTAR_PLANTER_ORDER[color] or NECTAR_PLANTER_ORDER.White
+        for _, candidate in ipairs(order) do
+            if not activePlanters[normalizePlanterName(candidate)] then
+                return candidate
+            end
         end
         return nil
     end
@@ -6164,7 +6174,7 @@ stepAutoPlanters = function()
                 end
             end
             if didCollect then
-                Engine:SetActionStatus("Плантер: собрал " .. tostring(b.name) .. " (" .. tostring(b.field) .. ")")
+                Engine:SetActionStatus("Planter: harvested " .. tostring(b.name) .. " (" .. tostring(b.field) .. ")")
                 Engine._degradedFields[b.field] = now + 3600
                 if not Engine._bossLoot then
                     Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false, ignoreTreats = true }
@@ -6175,6 +6185,9 @@ stepAutoPlanters = function()
     end
 
     if Engine._isMoving then
+        return
+    end
+    if Engine._bossLoot and now < (Engine._bossLoot.untilAt or 0) then
         return
     end
 
@@ -6200,7 +6213,7 @@ stepAutoPlanters = function()
             if State["PlanterPlant" .. i] then
                 local p = tostring(State["PlanterName" .. i] or "None")
                 local f = tostring(State["PlanterField" .. i] or "Dandelion Field")
-                if p ~= "None" and not occupiedFields[f] and isFieldUnlocked(f) then
+                if p ~= "None" and not occupiedFields[f] and not activePlanters[normalizePlanterName(p)] and isFieldUnlocked(f) then
                     desiredPlanter = p
                     desiredField = f
                     break
@@ -6211,7 +6224,7 @@ stepAutoPlanters = function()
         for i = 1, 3 do
             local p = tostring(State["CyclePlanter" .. i] or "None")
             local f = tostring(State["CycleField" .. i] or "Dandelion Field")
-            if p ~= "None" and not occupiedFields[f] and isFieldUnlocked(f) then
+            if p ~= "None" and not occupiedFields[f] and not activePlanters[normalizePlanterName(p)] and isFieldUnlocked(f) then
                 desiredPlanter = p
                 desiredField = f
                 break
@@ -6258,13 +6271,22 @@ stepAutoPlanters = function()
     end
 
     if desiredPlanter and desiredField then
+        local normP = normalizePlanterName(desiredPlanter)
+        if activePlanters[normP] then
+            return
+        end
+        Engine._planterTryAt = Engine._planterTryAt or {}
+        if Engine._planterTryAt[normP] and (now - Engine._planterTryAt[normP]) < 20 then
+            return
+        end
         local fCF = getFieldData(desiredField)
         if (hrp.Position - fCF.Position).Magnitude > 14 then
-            Engine:SetActionStatus("Плантер: иду ставить " .. tostring(desiredPlanter) .. " на " .. tostring(desiredField))
+            Engine:SetActionStatus("Planter: moving to " .. tostring(desiredField) .. " for " .. tostring(desiredPlanter))
             dispatchMove(fCF)
             return
         end
-        Engine:SetActionStatus("Плантер: ставлю " .. tostring(desiredPlanter) .. " на " .. tostring(desiredField))
+        Engine._planterTryAt[normP] = now
+        Engine:SetActionStatus("Planter: placing " .. tostring(desiredPlanter) .. " on " .. tostring(desiredField))
         firePlayerActive(desiredPlanter)
     end
 end
@@ -8407,24 +8429,30 @@ setShowConsole = function(val)
             sg.ResetOnSpawn = false
             sg.DisplayOrder = 100
             local win = Instance.new("Frame")
-            win.Size = UDim2.fromOffset(420, 220)
-            win.Position = UDim2.new(0, 20, 1, -240)
-            win.BackgroundColor3 = Color3.fromRGB(21, 22, 23)
+            win.Size = UDim2.fromOffset(380, 190)
+            win.Position = UDim2.new(0, 20, 1, -210)
+            win.BackgroundColor3 = Color3.fromRGB(22, 23, 25)
             win.BorderSizePixel = 0
+            win.ClipsDescendants = true
             win.Active = true
             win.Draggable = true
             win.Parent = sg
             local c = Instance.new("UICorner")
-            c.CornerRadius = UDim.new(0, 5)
+            c.CornerRadius = UDim.new(0, 4)
             c.Parent = win
+            local winStroke = Instance.new("UIStroke")
+            winStroke.Color = Color3.fromRGB(52, 54, 60)
+            winStroke.Thickness = 1
+            winStroke.Parent = win
+
             local hdr = Instance.new("Frame")
             hdr.Size = UDim2.new(1, 0, 0, 24)
-            hdr.BackgroundColor3 = Color3.fromRGB(41, 74, 122)
+            hdr.BackgroundColor3 = Color3.fromRGB(34, 58, 96)
             hdr.BorderSizePixel = 0
             hdr.Parent = win
             local title = Instance.new("TextLabel")
             title.Position = UDim2.fromOffset(8, 0)
-            title.Size = UDim2.new(1, -36, 1, 0)
+            title.Size = UDim2.new(1, -56, 1, 0)
             title.BackgroundTransparency = 1
             title.Font = Enum.Font.GothamBold
             title.TextSize = 12
@@ -8432,27 +8460,50 @@ setShowConsole = function(val)
             title.TextXAlignment = Enum.TextXAlignment.Left
             title.Text = "Never Console"
             title.Parent = hdr
+
+            local collapseBtn = Instance.new("TextButton")
+            collapseBtn.Position = UDim2.new(1, -46, 0, 2)
+            collapseBtn.Size = UDim2.fromOffset(20, 20)
+            collapseBtn.BackgroundTransparency = 1
+            collapseBtn.Font = Enum.Font.GothamBold
+            collapseBtn.TextSize = 12
+            collapseBtn.TextColor3 = Color3.new(1, 1, 1)
+            collapseBtn.Text = "▼"
+            collapseBtn.Parent = hdr
+
             local closeBtn = Instance.new("TextButton")
-            closeBtn.Position = UDim2.new(1, -24, 0, 3)
-            closeBtn.Size = UDim2.fromOffset(20, 18)
-            closeBtn.BackgroundColor3 = Color3.fromRGB(30, 32, 36)
-            closeBtn.BorderSizePixel = 0
+            closeBtn.Position = UDim2.new(1, -24, 0, 2)
+            closeBtn.Size = UDim2.fromOffset(20, 20)
+            closeBtn.BackgroundTransparency = 1
             closeBtn.Font = Enum.Font.GothamBold
-            closeBtn.TextSize = 11
-            closeBtn.TextColor3 = Color3.new(1, 1, 1)
-            closeBtn.Text = "X"
+            closeBtn.TextSize = 12
+            closeBtn.TextColor3 = Color3.fromRGB(220, 224, 232)
+            closeBtn.Text = "×"
             closeBtn.Parent = hdr
+
             local scr = Instance.new("ScrollingFrame")
-            scr.Position = UDim2.fromOffset(4, 28)
-            scr.Size = UDim2.new(1, -8, 1, -32)
-            scr.BackgroundTransparency = 1
+            scr.Position = UDim2.fromOffset(6, 28)
+            scr.Size = UDim2.new(1, -12, 1, -34)
+            scr.BackgroundColor3 = Color3.fromRGB(16, 17, 19)
             scr.BorderSizePixel = 0
             scr.ScrollBarThickness = 3
             scr.Parent = win
+            local scrCorner = Instance.new("UICorner")
+            scrCorner.CornerRadius = UDim.new(0, 3)
+            scrCorner.Parent = scr
             local list = Instance.new("UIListLayout")
             list.SortOrder = Enum.SortOrder.LayoutOrder
             list.Padding = UDim.new(0, 2)
             list.Parent = scr
+
+            local isCollapsed = false
+            collapseBtn.MouseButton1Click:Connect(function()
+                isCollapsed = not isCollapsed
+                scr.Visible = not isCollapsed
+                win.Size = isCollapsed and UDim2.fromOffset(380, 24) or UDim2.fromOffset(380, 190)
+                collapseBtn.Text = isCollapsed and "▲" or "▼"
+            end)
+
             closeBtn.MouseButton1Click:Connect(function()
                 setShowConsole(false)
                 if showConsoleToggle then
