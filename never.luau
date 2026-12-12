@@ -8395,7 +8395,7 @@ local function appendConsoleLog(msg)
         end)
     end
 end
-Engine._onStatusLog = appendConsoleLog
+NeverEngine._onStatusLog = appendConsoleLog
 appendConsoleLog("Never " .. NEVER_VERSION .. " initialized")
 
 setShowConsole = function(val)
