@@ -1891,7 +1891,19 @@ local Engine = {
     _lastMMClickAt = 0,
     _lastMMActiveAt = 0,
     _mmActiveBoard = nil :: Instance?,
+    _statusText = "Idle",
+    _onStatusLog = nil :: ((string) -> ())?,
 }
+
+function Engine:SetActionStatus(msg: string)
+    if self._statusText == msg then
+        return
+    end
+    self._statusText = msg
+    if self._onStatusLog then
+        pcall(self._onStatusLog, msg)
+    end
+end
 
 function Engine:SetState(newState: { [string]: any })
     State = newState
@@ -4280,6 +4292,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
 
     if distToHive > 6 then
         Engine._hiveToggleFired = false
+        Engine:SetActionStatus("Лечу на улей для конвертации")
         if not Engine._isMoving then
             dispatchMove(hiveTarget)
         end
@@ -4291,6 +4304,7 @@ local function stepAutoConvert(hrp: BasePart): boolean
         Engine._hiveToggleFired = true
         Engine._lastPollenSample = pollen
         Engine._lastPollenTime = now
+        Engine:SetActionStatus("Конвертация мёда")
         if not isCurrentlyMakingHoney() then
             fireToggleHoneyMaking()
         end
@@ -4908,11 +4922,13 @@ local function stepAutoFarm()
 
     -- 5b. Precise Crosshair sweep (optimal TSP tour, touch-verified tracking)
     if stepPrecise(hrp, particleScan) then
+        Engine:SetActionStatus("Precise: сбор прицелов")
         return
     end
 
     -- 5c. Triangulate area maximizer (stretch triangle across maximum AreaRings/marks)
     if stepTriangulate(hrp, fieldCFrame.Position, fieldSize, particleScan) then
+        Engine:SetActionStatus("Triangulate: растягиваю треугольник")
         return
     end
 
@@ -5414,6 +5430,7 @@ local function stepMemoryMatch()
     local board = findOpenMemoryMatchBoard()
     if board then
         Engine._lastMMActiveAt = now
+        Engine:SetActionStatus("Memory Match: играю")
         if Engine._mmActiveBoard ~= board then
             table.clear(Engine._mmKnownCards)
             Engine._mmActiveBoard = board
@@ -5987,6 +6004,7 @@ stepAutoPlanters = function()
                 end
             end
             if didCollect then
+                Engine:SetActionStatus("Плантер: собрал " .. tostring(b.name) .. " (" .. tostring(b.field) .. ")")
                 Engine._degradedFields[b.field] = now + 3600
                 if not Engine._bossLoot then
                     Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false, ignoreTreats = true }
@@ -6082,9 +6100,11 @@ stepAutoPlanters = function()
     if desiredPlanter and desiredField then
         local fCF = getFieldData(desiredField)
         if (hrp.Position - fCF.Position).Magnitude > 14 then
+            Engine:SetActionStatus("Плантер: иду ставить " .. tostring(desiredPlanter) .. " на " .. tostring(desiredField))
             dispatchMove(fCF)
             return
         end
+        Engine:SetActionStatus("Плантер: ставлю " .. tostring(desiredPlanter) .. " на " .. tostring(desiredField))
         firePlayerActive(desiredPlanter)
     end
 end
@@ -8165,9 +8185,11 @@ local function appendConsoleLog(msg)
             lbl.Text = line
             lbl.Parent = consoleScroll
             consoleScroll.CanvasSize = UDim2.new(0, 0, 0, #consoleLogs * 18)
+            consoleScroll.CanvasPosition = Vector2.new(0, math.max(0, #consoleLogs * 18 - consoleScroll.AbsoluteSize.Y))
         end)
     end
 end
+Engine._onStatusLog = appendConsoleLog
 appendConsoleLog("Never " .. NEVER_VERSION .. " initialized")
 
 setShowConsole = function(val)
