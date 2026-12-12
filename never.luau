@@ -1698,8 +1698,17 @@ local State = {
 }
 
 -- Constants
-local TOKEN_LINK_TEXTURE = "rbxassetid://1629547638"
-local HONEY_TOKEN_TEXTURE = "rbxassetid://1472135114"
+local TOKEN_LINK_ID = "1629547638"
+local HONEY_TOKEN_ID = "1472135114"
+local TREAT_TOKEN_ID = "1472256444"
+local TOKEN_LINK_TEXTURE = "rbxassetid://" .. TOKEN_LINK_ID
+local HONEY_TOKEN_TEXTURE = "rbxassetid://" .. HONEY_TOKEN_ID
+local function extractAssetId(tex: any): string?
+    if type(tex) ~= "string" or tex == "" then
+        return nil
+    end
+    return string.match(tex, "%d+")
+end
 local DEFAULT_FIELD_RADIUS = 45
 local NEARBY_TOKEN_RADIUS = 32
 local VICIOUS_SPIKE_RADIUS = 8
@@ -1720,8 +1729,12 @@ local MASK_RETRY_COOLDOWN = 15
 -- Tokens worth crossing a field for; boosted unless PrioritizeTokens is explicitly off
 local PRIORITY_TOKEN_BOOSTS: { [string]: number } = {
     ["Bear Morph"] = 900,
-    ["Beemas Cheer"] = 850,
+    ["Beesmas Cheer"] = 850,
     ["Festive Blessing"] = 800,
+    ["Festive Gift"] = 950,
+    ["Honey Gift"] = 780,
+    ["Pollen Haze"] = 700,
+    ["Token Link"] = 850,
 }
 
 local FIELD_BEE_REQ: { [string]: number } = {
@@ -2388,16 +2401,16 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 local sizeX = item.Size.X
                 local brickColorName = item.BrickColor.Name
 
-                if math.abs(sizeX - 10) < 0.5 then
+                if brickColorName == "Royal purple" then
+                    if State.FarmMeteorShowers and inFieldBounds then
+                        table.insert(result.targets, { pos = pos, priority = 850, kind = "Meteor" })
+                    end
+                elseif math.abs(sizeX - 10) < 0.5 then
                     -- Vicious spike hazard (track for 2s linger on removal)
                     seenSpikes[item] = true
                     Engine._trackedSpikes[item] = pos
                     if State.AvoidViciousSpikes then
                         table.insert(result.hazards, { pos = pos, radius = VICIOUS_SPIKE_RADIUS })
-                    end
-                elseif brickColorName == "Royal purple" then
-                    if State.FarmMeteorShowers and inFieldBounds then
-                        table.insert(result.targets, { pos = pos, priority = 850, kind = "Meteor" })
                     end
                 elseif sizeX < 10 then
                     if State.FarmShowers and inFieldBounds then
@@ -2455,15 +2468,32 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 if State.FarmUnderClouds then
                     table.insert(result.targets, { pos = pos, priority = 590, kind = "Cloud" })
                 end
-            elseif string.find(name, "Triangulate", 1, true) and inFieldBounds then
+            elseif (name == "Triangle" or string.find(name, "Triangulate", 1, true)) and inFieldBounds then
                 if State.FarmTriangulate then
                     table.insert(result.triangulates, pos)
                     table.insert(result.targets, { pos = pos, priority = 660, kind = "Triangulate" })
                 end
-            elseif (string.find(name, "Puppy", 1, true) or string.find(name, "Tennis", 1, true)
-                or (string.find(name, "Ball", 1, true) and not string.find(name, "Balloon", 1, true))) and inFieldBounds then
+            elseif (string.find(string.lower(name), "puppy", 1, true) or string.find(string.lower(name), "tennis", 1, true)
+                or string.find(string.lower(name), "reindeer", 1, true)
+                or (string.find(string.lower(name), "ball", 1, true) and not string.find(string.lower(name), "balloon", 1, true))) and inFieldBounds then
                 if State.FarmPuppyBall then
                     table.insert(result.targets, { pos = pos, priority = 920, kind = "PuppyBall" })
+                end
+            end
+        end
+    end
+
+    -- Puppy/Reindeer/Tennis balls also spawn as direct Workspace children in BSS
+    if State.FarmPuppyBall then
+        for _, child in ipairs(Workspace:GetChildren()) do
+            local lname = string.lower(child.Name)
+            if (string.find(lname, "reindeerball", 1, true) or string.find(lname, "tennisball", 1, true) or string.find(lname, "puppyball", 1, true)) then
+                local pos = getInstancePosition(child)
+                if pos then
+                    local flatDistFromCenter = Vector3.new(pos.X - center.X, 0, pos.Z - center.Z).Magnitude
+                    if flatDistFromCenter <= fieldRadius and math.abs(pos.Y - center.Y) <= 35 then
+                        table.insert(result.targets, { pos = pos, priority = 920, kind = "PuppyBall" })
+                    end
                 end
             end
         end
@@ -2625,19 +2655,25 @@ local function getBestToken(
                 if not isPositionNearHazard(tokenPos, hazards) then
                     local frontDecal = child:FindFirstChild("FrontDecal")
                     local texture = if frontDecal and frontDecal:IsA("Decal") then frontDecal.Texture else ""
-                    local isHoney = (texture == HONEY_TOKEN_TEXTURE or child.BrickColor.Name == "Flame yellowish orange")
-                    if State.IgnoreHoneyTokens and isHoney then
+                    local texId = extractAssetId(texture)
+                    local isHoney = (texId == HONEY_TOKEN_ID or texture == HONEY_TOKEN_TEXTURE)
+                    if State.IgnoreHoneyTokens and isHoney and not isSelectedRare then
                         continue
                     end
                     local labelLower = string.lower(tokenLabel)
                     local skipTreats = State.IgnoreTreats or (lootCfg and lootCfg.ignoreTreats == true)
-                    local isPlainTreat = string.find(labelLower, "treat", 1, true) ~= nil
-                        or string.find(string.lower(child.Name), "treat", 1, true) ~= nil
+                    local isSpecialTreat = string.find(labelLower, "star treat", 1, true) ~= nil
+                        or string.find(labelLower, "atomic treat", 1, true) ~= nil
+                    local isPlainTreat = (not isSpecialTreat) and (
+                        texId == TREAT_TOKEN_ID
                         or texture == "rbxassetid://1472256444"
+                        or labelLower == "treat"
+                        or string.find(string.lower(child.Name), "treat", 1, true) ~= nil
+                    )
                     if skipTreats and isPlainTreat and not isSelectedRare then
                         continue
                     end
-                    local isTokenLink = (texture == TOKEN_LINK_TEXTURE)
+                    local isTokenLink = (texId == TOKEN_LINK_ID or texture == TOKEN_LINK_TEXTURE)
                     local isBeeAbility = (child.BrickColor.Name == "Pastel blue-green") and not isSticker and not isTokenLink
                     local isResourceDrop = not isBeeAbility and not isHoney and not isTokenLink
 
@@ -3445,8 +3481,14 @@ local function stepAntiLag()
         local balloons = Workspace:FindFirstChild("Balloons")
         if balloons then
             pcall(function()
-                for _, b in ipairs(balloons:GetChildren()) do
-                    b:Destroy()
+                for _, folder in ipairs(balloons:GetChildren()) do
+                    if folder:IsA("Folder") or folder:IsA("Model") then
+                        for _, item in ipairs(folder:GetChildren()) do
+                            if not (State.ConvertBalloons and folder.Name == "HiveBalloons") then
+                                item:Destroy()
+                            end
+                        end
+                    end
                 end
             end)
         end
@@ -4131,15 +4173,24 @@ local function triggerAutoDig()
     end
 end
 
--- Non-blocking Move Dispatch
+-- Non-blocking Move Dispatch with pcall guard & watchdog timestamp
 local function dispatchMove(targetCFrame: CFrame, forceMode: string?, targetInst: Instance?)
     if Engine._isMoving then
         return
     end
     Engine._isMoving = true
+    Engine._moveStartedAt = os.clock()
     task.spawn(function()
         if Engine._running and not Engine._isRespawning then
-            Engine:MoveTo(targetCFrame, forceMode, targetInst)
+            local ok, err = pcall(function()
+                Engine:MoveTo(targetCFrame, forceMode, targetInst)
+            end)
+            if not ok then
+                Engine._isMoving = false
+                if Engine._onStatusLog then
+                    pcall(Engine._onStatusLog, "MoveTo err: " .. tostring(err))
+                end
+            end
         else
             Engine._isMoving = false
         end
@@ -4267,14 +4318,6 @@ local function stepAutoConvert(hrp: BasePart): boolean
     end
 
     if pollen <= 0 and not balloonActive then
-        if State.WaitBeforeConverting then
-            if not Engine._convertWaitUntil then
-                Engine._convertWaitUntil = os.clock() + (tonumber(State.ConvertWaitTime) or 15)
-                return true
-            elseif os.clock() < Engine._convertWaitUntil then
-                return true
-            end
-        end
         Engine._converting = false
         Engine._convertWaitUntil = nil
         return false
@@ -4300,6 +4343,15 @@ local function stepAutoConvert(hrp: BasePart): boolean
     end
 
     local now = os.clock()
+    if State.WaitBeforeConverting and not Engine._hiveToggleFired then
+        if not Engine._convertWaitUntil then
+            Engine._convertWaitUntil = now + (tonumber(State.ConvertWaitTime) or 15)
+            Engine:SetActionStatus("Ожидание перед конвертом")
+            return true
+        elseif now < Engine._convertWaitUntil then
+            return true
+        end
+    end
     if not Engine._hiveToggleFired then
         Engine._hiveToggleFired = true
         Engine._lastPollenSample = pollen
@@ -4539,15 +4591,17 @@ local function stepPrecise(hrp: BasePart, scan: ParticleScanResult): boolean
 
     local unvisited: { Vector3 } = {}
     for _, pos in ipairs(marks) do
-        local key = preciseKey(pos)
-        local seenAt = visited[key]
-        if wantStand then
-            if not seenAt then
-                table.insert(unvisited, pos)
-            end
-        else
-            if not seenAt or now - seenAt >= PRECISE_SWEEP_COOLDOWN then
-                table.insert(unvisited, pos)
+        if not isPositionNearHazard(pos, scan.hazards) then
+            local key = preciseKey(pos)
+            local seenAt = visited[key]
+            if wantStand then
+                if not seenAt then
+                    table.insert(unvisited, pos)
+                end
+            else
+                if not seenAt or now - seenAt >= PRECISE_SWEEP_COOLDOWN then
+                    table.insert(unvisited, pos)
+                end
             end
         end
     end
@@ -4762,7 +4816,8 @@ local function stepAutoFarm()
             fieldCFrame, fieldSize = getFieldData("Mountain Top Field")
             sproutLootMode = mondoLoot
             if mondoLoot then
-                activeBossLoot = { pos = fieldCFrame.Position, radius = 65, untilAt = Engine._mondoLootUntil or (nowClock + 15), prioTokenLink = false, noTokenLink = true }
+                Engine._mondoLootKilledAt = Engine._mondoLootKilledAt or nowClock
+                activeBossLoot = { pos = fieldCFrame.Position, radius = 65, killedAt = Engine._mondoLootKilledAt, untilAt = Engine._mondoLootUntil or (nowClock + 15), prioTokenLink = false, noTokenLink = true }
             elseif (hrp.Position - mondoTarget.Position).Magnitude > 14 then
                 dispatchMove(mondoTarget)
                 return
@@ -5330,10 +5385,10 @@ end
 local stepAutoPlanters: () -> ()
 
 local MEMORY_MATCH_GAMES = {
-    { key = "AutoMemoryMatch", toy = "Memory Match" },
-    { key = "AutoMegaMM", toy = "Mega Memory Match" },
-    { key = "AutoNightMM", toy = "Night Memory Match" },
-    { key = "AutoExtremeMM", toy = "Extreme Memory Match" },
+    { key = "AutoMemoryMatch", toy = "Memory Match", gameType = "Basic" },
+    { key = "AutoMegaMM", toy = "Mega Memory Match", gameType = "BadgeGuild" },
+    { key = "AutoNightMM", toy = "Night Memory Match", gameType = "Night" },
+    { key = "AutoExtremeMM", toy = "Extreme Memory Match", gameType = "35Zone" },
 }
 
 local function findOpenMemoryMatchBoard(): GuiObject?
@@ -5481,22 +5536,32 @@ local function stepMemoryMatch()
             end
         end
 
-        -- 1. If a known pair exists, complete it (prefer clicking the still-hidden card if one is open)
+        -- Prune destroyed or removed cards from memory
+        local liveCards: { [GuiObject]: boolean } = {}
+        for _, c in ipairs(cards) do
+            liveCards[c] = true
+        end
+        for cachedCard in pairs(Engine._mmKnownCards) do
+            if not liveCards[cachedCard :: any] then
+                Engine._mmKnownCards[cachedCard] = nil
+            end
+        end
+
+        -- 1. If a known pair exists, complete it (never click a 3rd card if pair is already face-up)
         for _, pair in pairs(bySig) do
             if #pair >= 2 then
+                if faceUpSet[pair[1]] and faceUpSet[pair[2]] then
+                    return
+                end
                 local targetCard = pair[1]
                 if faceUpSet[pair[1]] and not faceUpSet[pair[2]] then
                     targetCard = pair[2]
                 elseif faceUpSet[pair[2]] and not faceUpSet[pair[1]] then
                     targetCard = pair[1]
-                elseif faceUpSet[pair[1]] and faceUpSet[pair[2]] then
-                    targetCard = nil :: any
                 end
-                if targetCard then
-                    Engine._lastMMClickAt = now
-                    clickMemoryCard(targetCard)
-                    return
-                end
+                Engine._lastMMClickAt = now
+                clickMemoryCard(targetCard)
+                return
             end
         end
 
@@ -5547,6 +5612,13 @@ local function stepMemoryMatch()
                         dispatchMove(CFrame.new(pos + Vector3.new(0, 3, 0)), nil, toyModel)
                     else
                         Engine._toyLastFired[entry.toy] = now
+                        -- Exact Atlas live remote protocol: MemoryMatchEvent:FireServer({ Action = "Start", GameType = ... })
+                        local mmEvent = events and events:FindFirstChild("MemoryMatchEvent")
+                        if mmEvent and mmEvent:IsA("RemoteEvent") and entry.gameType then
+                            pcall(function()
+                                mmEvent:FireServer({ Action = "Start", GameType = entry.gameType })
+                            end)
+                        end
                         if toyEvent and toyEvent:IsA("RemoteEvent") then
                             pcall(function()
                                 toyEvent:FireServer(entry.toy)
@@ -5630,6 +5702,9 @@ function Engine:Start()
         if State.StopEverything then
             Engine._converting = false
             return
+        end
+        if Engine._isMoving and not Engine._activeTween and (os.clock() - (Engine._moveStartedAt or 0)) > 15 then
+            Engine:CancelMovement()
         end
         stepAutoSprinkler()
         stepAutoPlanters()
