@@ -8081,18 +8081,67 @@ local function setMobileToggle(enabled)
     end
 end
 
+local isRejoining = false
+local function queueScriptReload()
+    local qot = (getgenv and getgenv().queue_on_teleport)
+        or rawget(_G, "queue_on_teleport")
+        or (type(syn) == "table" and syn.queue_on_teleport)
+    if type(qot) == "function" then
+        pcall(qot, 'loadstring(game:HttpGet("https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/main/never.luau?v=" .. tostring(os.time())))()')
+    end
+end
+
+local function triggerSameServerRejoin(reason: string)
+    if not State.AutoRejoin or isRejoining then
+        return
+    end
+    isRejoining = true
+    local TeleportService = game:GetService("TeleportService")
+    local placeId = game.PlaceId
+    local jobId = game.JobId
+    queueScriptReload()
+    if appendConsoleLog then
+        pcall(appendConsoleLog, "AutoRejoin: " .. tostring(reason) .. " (rejoining same server)")
+    end
+    task.spawn(function()
+        task.wait(2)
+        for attempt = 1, 3 do
+            local ok = pcall(function()
+                if type(jobId) == "string" and jobId ~= "" then
+                    TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
+                else
+                    TeleportService:Teleport(placeId, LocalPlayer)
+                end
+            end)
+            if ok then
+                return
+            end
+            task.wait(3)
+        end
+        pcall(function()
+            TeleportService:Teleport(placeId, LocalPlayer)
+        end)
+        task.wait(5)
+        isRejoining = false
+    end)
+end
+
 pcall(function()
     local GuiService = game:GetService("GuiService")
-    local TeleportService = game:GetService("TeleportService")
     cleanupConns.errorMessage = GuiService.ErrorMessageChanged:Connect(function(msg)
-        if State.AutoRejoin and type(msg) == "string" and msg ~= "" then
-            task.delay(2, function()
-                pcall(function()
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-                end)
-            end)
+        if type(msg) == "string" and msg ~= "" then
+            triggerSameServerRejoin(msg)
         end
     end)
+    local promptGui = CoreGui:FindFirstChild("RobloxPromptGui")
+    local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
+    if overlay then
+        cleanupConns.errorPrompt = overlay.ChildAdded:Connect(function(child)
+            if child.Name == "ErrorPrompt" then
+                triggerSameServerRejoin("ErrorPrompt")
+            end
+        end)
+    end
 end)
 
 local consoleGui = nil
@@ -8231,7 +8280,7 @@ registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", 
     setMobileToggle(val)
 end, false), setMobileToggle)
 showConsoleToggle = registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, setShowConsole, false), setShowConsole)
-flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", false, "Automatically rejoins the server if disconnected.")
+flagToggle(DebugSec, "Auto Rejoin", "AutoRejoin", true, "Automatically rejoins the same server if disconnected or an error prompt appears.")
 
 local Detected = DebugTab:AddSection("Detected Features", "left", true)
 Detected:AddLabel("Use this at your own risk")
