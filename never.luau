@@ -7796,6 +7796,22 @@ local ConfigTab = Window:AddTab("Config", "⚙")
 
 local Movement = ConfigTab:AddSection("Movement", "left", true)
 local MultiplierSlider, TweenSlider
+local RedCannonToggle, JumpShortcutsToggle, PortalsToggle
+local function updateMovementModeVisibility(mode)
+    local isTween = (mode == "Tween")
+    if TweenSlider and TweenSlider.SetVisible then
+        pcall(function() TweenSlider:SetVisible(isTween) end)
+    end
+    if RedCannonToggle and RedCannonToggle.SetVisible then
+        pcall(function() RedCannonToggle:SetVisible(not isTween) end)
+    end
+    if JumpShortcutsToggle and JumpShortcutsToggle.SetVisible then
+        pcall(function() JumpShortcutsToggle:SetVisible(not isTween) end)
+    end
+    if PortalsToggle and PortalsToggle.SetVisible then
+        pcall(function() PortalsToggle:SetVisible(not isTween) end)
+    end
+end
 registerBound("MovementMode", Movement:AddDropdown({
     Title = "Movement",
     Options = { "Tween", "Walk" },
@@ -7803,19 +7819,17 @@ registerBound("MovementMode", Movement:AddDropdown({
     Default = State.MovementMode,
     Callback = function(val)
         State.MovementMode = val
-        if TweenSlider then
-            TweenSlider:SetVisible(val == "Tween")
-        end
+        updateMovementModeVisibility(val)
         NeverEngine:CancelMovement()
     end,
 }))
-registerBound("UseRedCannon", addToggle(Movement, "Use Red Cannon", false, function(val)
+RedCannonToggle = registerBound("UseRedCannon", addToggle(Movement, "Use Red Cannon", false, function(val)
     State.UseRedCannon = val
 end, true))
-registerBound("UseJumpShortcuts", addToggle(Movement, "Use Jump Shortcuts", false, function(val)
+JumpShortcutsToggle = registerBound("UseJumpShortcuts", addToggle(Movement, "Use Jump Shortcuts", false, function(val)
     State.UseJumpShortcuts = val
 end, true))
-registerBound("UsePortals", addToggle(Movement, "Use Portals", false, function(val)
+PortalsToggle = registerBound("UsePortals", addToggle(Movement, "Use Portals", false, function(val)
     State.UsePortals = val
 end, true))
 registerBound("WalkSpeedEnabled", addToggle(Movement, "Enable Walk Speed", State.WalkSpeedEnabled, function(val)
@@ -7861,7 +7875,7 @@ local TweenSlider_unused = registerBound("TweenSpeed", Movement:AddSlider({
     return (tonumber(v) or 60) / 10
 end)
 TweenSlider = TweenSlider_unused
-TweenSlider:SetVisible(false)
+updateMovementModeVisibility(State.MovementMode)
 Movement:AddLabel("Speeds above 70 and 8 are not recommended")
 Movement:AddLabel("If your character is sliding or stuck on ledges change it")
 Movement:AddButton({
@@ -8153,9 +8167,7 @@ local function applyConfig(name)
     if MultiplierSlider then
         MultiplierSlider:SetVisible(State.DynamicWalkSpeed == true)
     end
-    if TweenSlider then
-        TweenSlider:SetVisible(State.MovementMode == "Tween")
-    end
+    updateMovementModeVisibility(State.MovementMode)
     for _, entry in ipairs(BoundControls) do
         local val = State[entry.key]
         if val ~= nil then
