@@ -3859,7 +3859,9 @@ local function getTargetMonsterOffset(hrpPos: Vector3?): (CFrame?, string?, bool
                         if not mobHum or mobHum.Health > 0 then
                             local mobPos = getInstancePosition(mob)
                             if mobPos and isMonsterAllowed(cfg, mob) then
+                                Engine._pendingSpawner = nil
                                 Engine._activeCombatMob = { keyword = cfg.keyword, pos = mobPos, at = now }
+                                Engine:SetActionStatus("Combat: killing " .. tostring(cfg.keyword))
                                 local method = getKillMethod(cfg)
                                 if isGroundKite[cfg.keyword] and hrpPos and method ~= "Tween" then
                                     local flatAway = Vector3.new(hrpPos.X - mobPos.X, 0, hrpPos.Z - mobPos.Z)
@@ -3886,14 +3888,39 @@ local function getTargetMonsterOffset(hrpPos: Vector3?): (CFrame?, string?, bool
         local dead = Engine._activeCombatMob
         Engine._activeCombatMob = nil
         local kw = dead.keyword
+        Engine:SetActionStatus("Combat: looting " .. tostring(kw))
         if kw == "coconut crab" then
             Engine._bossLoot = { pos = dead.pos, radius = 65, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
         elseif kw == "tunnel bear" then
-            Engine._bossLoot = { pos = dead.pos, radius = 90, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
+            Engine._bossLoot = { pos = dead.pos, radius = 45, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false }
         elseif kw == "king beetle" or kw == "commando" then
             Engine._bossLoot = { pos = dead.pos, radius = 55, killedAt = now, untilAt = now + 10, prioTokenLink = false, noTokenLink = false }
         elseif kw ~= "stump snail" then
             Engine._bossLoot = { pos = dead.pos, radius = 45, killedAt = now, untilAt = now + 6, prioTokenLink = false, noTokenLink = false }
+        end
+    end
+
+    -- Hold at recently visited spawner briefly so BSS finishes spawning the mob before flying back to field
+    local pending = Engine._pendingSpawner
+    if pending then
+        local dist = hrpPos and (hrpPos - pending.pos).Magnitude or math.huge
+        if dist <= 16 then
+            if not pending.arrivedAt then
+                pending.arrivedAt = now
+                Engine:SetActionStatus("Combat: waiting spawn " .. tostring(pending.keyword))
+            end
+            if (now - pending.arrivedAt) < 2.8 then
+                return CFrame.new(pending.pos + Vector3.new(0, 3, 0)), pending.method, false
+            else
+                -- Truly empty spawner: back off for 120s instead of looping every 20s
+                Engine._spawnerVisitedAt[pending.spawner] = now + 120
+                Engine._pendingSpawner = nil
+            end
+        elseif (now - pending.startedAt) < 15 then
+            return CFrame.new(pending.pos + Vector3.new(0, 3, 0)), pending.method, true
+        else
+            Engine._spawnerVisitedAt[pending.spawner] = now + 60
+            Engine._pendingSpawner = nil
         end
     end
 
@@ -3903,11 +3930,19 @@ local function getTargetMonsterOffset(hrpPos: Vector3?): (CFrame?, string?, bool
             if cfg.enabled and cfg.spawnerKey ~= "" then
                 for _, spawner in ipairs(spawners:GetChildren()) do
                     if string.find(string.lower(spawner.Name), cfg.spawnerKey, 1, true) then
-                        local lastVisit = Engine._spawnerVisitedAt[spawner] or 0
-                        if now - lastVisit >= 20 and isSpawnerReady(spawner) then
+                        local cooldownUntil = Engine._spawnerVisitedAt[spawner] or 0
+                        if now >= cooldownUntil and isSpawnerReady(spawner) then
                             local spPos = getInstancePosition(spawner)
                             if spPos then
-                                Engine._spawnerVisitedAt[spawner] = now
+                                Engine._pendingSpawner = {
+                                    spawner = spawner,
+                                    pos = spPos,
+                                    keyword = cfg.keyword,
+                                    method = getKillMethod(cfg),
+                                    startedAt = now,
+                                    arrivedAt = nil,
+                                }
+                                Engine:SetActionStatus("Combat: going to " .. tostring(cfg.keyword))
                                 return CFrame.new(spPos + Vector3.new(0, 3, 0)), getKillMethod(cfg), true
                             end
                         end
@@ -4915,12 +4950,10 @@ local function stepAutoFarm()
         end
         local monsterTarget, monsterMethod, shouldMoveMob = getTargetMonsterOffset(hrp.Position)
         if monsterTarget then
-            if not isPositionNearHazard(monsterTarget.Position, particleScan.hazards) then
-                if shouldMoveMob and (hrp.Position - monsterTarget.Position).Magnitude > 4 then
-                    dispatchMove(monsterTarget, monsterMethod)
-                end
-                return
+            if shouldMoveMob and (hrp.Position - monsterTarget.Position).Magnitude > 4 then
+                dispatchMove(monsterTarget, monsterMethod)
             end
+            return
         end
     end
 
