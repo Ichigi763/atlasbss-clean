@@ -2343,6 +2343,8 @@ type ParticleScanResult = {
     hazards: { { pos: Vector3, radius: number } },
     targets: { { pos: Vector3, priority: number, kind: string } },
     precise: { Vector3 },
+    marks: { Vector3 },
+    triangulates: { Vector3 },
 }
 
 local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): ParticleScanResult
@@ -2350,6 +2352,8 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
         hazards = {},
         targets = {},
         precise = {},
+        marks = {},
+        triangulates = {},
     }
 
     local now = os.clock()
@@ -2406,6 +2410,7 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                     table.insert(result.precise, pos)
                 end
             elseif name == "AreaRing" and inFieldBounds then
+                table.insert(result.marks, pos)
                 if State.FarmMarks then
                     table.insert(result.targets, { pos = pos, priority = 620, kind = "Mark" })
                 end
@@ -2440,6 +2445,7 @@ local function updateAndClassifyParticles(center: Vector3, fieldSize: Vector3): 
                 end
             elseif string.find(name, "Triangulate", 1, true) and inFieldBounds then
                 if State.FarmTriangulate then
+                    table.insert(result.triangulates, pos)
                     table.insert(result.targets, { pos = pos, priority = 660, kind = "Triangulate" })
                 end
             elseif (string.find(name, "Puppy", 1, true) or string.find(name, "Tennis", 1, true)
@@ -4337,7 +4343,150 @@ local function getNextPatternPoint(fieldCFrame: CFrame, fieldSize: Vector3): Vec
     )
 end
 
--- Precise Crosshair Sweep: visit every mark, then hold the last one
+-- Geometry helpers for Precise TSP & Triangulate area maximization
+local function flatDistXZ(a: Vector3, b: Vector3): number
+    local dx = a.X - b.X
+    local dz = a.Z - b.Z
+    return math.sqrt(dx * dx + dz * dz)
+end
+
+local function triangleAreaXZ(a: Vector3, b: Vector3, c: Vector3): number
+    return 0.5 * math.abs((b.X - a.X) * (c.Z - a.Z) - (c.X - a.X) * (b.Z - a.Z))
+end
+
+local function pointInTriangleXZ(p: Vector3, a: Vector3, b: Vector3, c: Vector3): boolean
+    local function sign(p1: Vector3, p2: Vector3, p3: Vector3): number
+        return (p1.X - p3.X) * (p2.Z - p3.Z) - (p2.X - p3.X) * (p1.Z - p3.Z)
+    end
+    local d1 = sign(p, a, b)
+    local d2 = sign(p, b, c)
+    local d3 = sign(p, c, a)
+    local hasNeg = (d1 < 0) or (d2 < 0) or (d3 < 0)
+    local hasPos = (d1 > 0) or (d2 > 0) or (d3 > 0)
+    return not (hasNeg and hasPos)
+end
+
+-- Exact shortest tour (TSP) for up to 6 points; nearest-neighbor fallback for larger sets
+local function computeOptimalPreciseTour(startPos: Vector3, points: { Vector3 }): ({ Vector3 }, number)
+    local n = #points
+    if n == 0 then
+        return {}, 0
+    end
+    if n == 1 then
+        return { points[1] }, flatDistXZ(startPos, points[1])
+    end
+    if n > 6 then
+        local remaining = table.clone(points)
+        local order: { Vector3 } = {}
+        local cur = startPos
+        local total = 0
+        while #remaining > 0 do
+            local bestIdx = 1
+            local bestD = math.huge
+            for i, p in ipairs(remaining) do
+                local d = flatDistXZ(cur, p)
+                if d < bestD then
+                    bestD = d
+                    bestIdx = i
+                end
+            end
+            total += bestD
+            cur = remaining[bestIdx]
+            table.insert(order, cur)
+            table.remove(remaining, bestIdx)
+        end
+        return order, total
+    end
+
+    local used = table.create(n, false)
+    local curOrder: { Vector3 } = table.create(n)
+    local bestOrder: { Vector3 } = {}
+    local bestTotal = math.huge
+
+    local function permute(depth: number, prev: Vector3, accDist: number)
+        if accDist >= bestTotal then
+            return
+        end
+        if depth > n then
+            bestTotal = accDist
+            bestOrder = table.clone(curOrder)
+            return
+        end
+        for i = 1, n do
+            if not used[i] then
+                used[i] = true
+                local p = points[i]
+                curOrder[depth] = p
+                permute(depth + 1, p, accDist + flatDistXZ(prev, p))
+                used[i] = false
+            end
+        end
+    end
+
+    permute(1, startPos, 0)
+    return bestOrder, bestTotal
+end
+
+-- Triangulate area maximizer: stretch triangle (Player, VectorBee, Token) to enclose maximum area & marks
+local function stepTriangulate(hrp: BasePart, fieldCenter: Vector3, fieldSize: Vector3, scan: ParticleScanResult): boolean
+    if not State.FarmTriangulate or #scan.triangulates == 0 then
+        return false
+    end
+    local triPos = scan.triangulates[1]
+    -- Estimate Vector Bee anchor: closest own/active bee to triPos, otherwise field center opposite offset
+    local beePos: Vector3? = nil
+    local beesFolder = Workspace:FindFirstChild("Bees")
+    if beesFolder then
+        local bestBeeDist = math.huge
+        for _, bee in ipairs(beesFolder:GetChildren()) do
+            local pos = getInstancePosition(bee)
+            if pos then
+                local d = flatDistXZ(pos, triPos)
+                if d < bestBeeDist then
+                    bestBeeDist = d
+                    beePos = pos
+                end
+            end
+        end
+    end
+    local anchorB = beePos or fieldCenter
+
+    local halfX = math.max(8, fieldSize.X * 0.5 - 3)
+    local halfZ = math.max(8, fieldSize.Z * 0.5 - 3)
+    local steps = { -1, -0.5, 0, 0.5, 1 }
+    local bestPos: Vector3? = nil
+    local bestScore = -1
+
+    for _, sx in ipairs(steps) do
+        for _, sz in ipairs(steps) do
+            if math.abs(sx) == 1 or math.abs(sz) == 1 then
+                local cand = Vector3.new(fieldCenter.X + sx * halfX, hrp.Position.Y, fieldCenter.Z + sz * halfZ)
+                if not isPositionNearHazard(cand, scan.hazards) then
+                    local area = triangleAreaXZ(cand, anchorB, triPos)
+                    local marksInside = 0
+                    for _, markPos in ipairs(scan.marks) do
+                        if pointInTriangleXZ(markPos, cand, anchorB, triPos) then
+                            marksInside += 1
+                        end
+                    end
+                    local score = area * (1 + marksInside * 1.25)
+                    if score > bestScore then
+                        bestScore = score
+                        bestPos = cand
+                    end
+                end
+            end
+        end
+    end
+
+    if bestPos and flatDistXZ(hrp.Position, bestPos) > 4.0 then
+        dispatchMove(CFrame.new(bestPos.X, hrp.Position.Y, bestPos.Z), "Walk")
+        return true
+    end
+    return false
+end
+
+-- Precise Crosshair Sweep: optimal TSP path, touch-verified tracking, reachability check, optional hold
 local function preciseKey(pos: Vector3): string
     return string.format("%d:%d", math.floor(pos.X / 2), math.floor(pos.Z / 2))
 end
@@ -4360,66 +4509,62 @@ local function stepPrecise(hrp: BasePart, scan: ParticleScanResult): boolean
         end
     end
 
+    -- Confirm actual touch before moving on (prevents skipping marks if interrupted)
+    for _, pos in ipairs(marks) do
+        if flatDistXZ(hrp.Position, pos) <= 3.5 then
+            local key = preciseKey(pos)
+            visited[key] = now
+            Engine._preciseLastPos = pos
+        end
+    end
+
     local pollen, capacity = getCoreStats()
     local pct = if capacity > 0 then (pollen / capacity) * 100 else 0
     local standAt = tonumber(State.StandInPreciseAt) or 75
     local wantStand = State.StandInPrecise and pct >= standAt
 
-    if wantStand then
-        -- collect every unvisited mark first, nearest one at a time
-        local nextPos: Vector3? = nil
-        local bestDist = math.huge
-        for _, pos in ipairs(marks) do
-            if not visited[preciseKey(pos)] then
-                local d = (pos - hrp.Position).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    nextPos = pos
-                end
+    local unvisited: { Vector3 } = {}
+    for _, pos in ipairs(marks) do
+        local key = preciseKey(pos)
+        local seenAt = visited[key]
+        if wantStand then
+            if not seenAt then
+                table.insert(unvisited, pos)
+            end
+        else
+            if not seenAt or now - seenAt >= PRECISE_SWEEP_COOLDOWN then
+                table.insert(unvisited, pos)
             end
         end
-        if nextPos then
-            visited[preciseKey(nextPos)] = now
+    end
+
+    if #unvisited > 0 then
+        local tour, totalDist = computeOptimalPreciseTour(hrp.Position, unvisited)
+        local hum = getHumanoid()
+        local speed = if hum then math.max(hum.WalkSpeed, 16) else 28
+        local estTime = totalDist / speed
+        -- If full tour fits inside ~5.5s Target Practice window (or standing in precise), follow optimal order
+        -- Otherwise still go to the first target on the shortest path unless it's absurdly far
+        local nextPos = tour[1]
+        if nextPos and (wantStand or estTime <= 7.5 or flatDistXZ(hrp.Position, nextPos) <= 35) then
             Engine._preciseLastPos = nextPos
-            if bestDist > 2.5 then
+            if flatDistXZ(hrp.Position, nextPos) > 2.5 then
                 dispatchMove(CFrame.new(nextPos.X, hrp.Position.Y, nextPos.Z), "Walk")
                 return true
             end
         end
+    end
+
+    if wantStand then
         local standPos = Engine._preciseLastPos
         if standPos then
-            local flatDist = Vector3.new(hrp.Position.X - standPos.X, 0, hrp.Position.Z - standPos.Z).Magnitude
+            local flatDist = flatDistXZ(hrp.Position, standPos)
             if flatDist > 1.5 then
                 dispatchMove(CFrame.new(standPos.X, hrp.Position.Y, standPos.Z), "Walk")
                 return true
             end
-            -- hold the last mark instead of wandering off it
             return true
         end
-        return false
-    end
-
-    -- StandInPrecise off: touch each mark once, never idle waiting for it to vanish
-    local target: Vector3? = nil
-    local bestDist = math.huge
-    for _, pos in ipairs(marks) do
-        local key = preciseKey(pos)
-        local seenAt = visited[key]
-        if not seenAt or now - seenAt >= PRECISE_SWEEP_COOLDOWN then
-            local d = (pos - hrp.Position).Magnitude
-            if d < bestDist then
-                bestDist = d
-                target = pos
-            end
-        end
-    end
-    if not target then
-        return false
-    end
-    visited[preciseKey(target)] = now
-    if bestDist > 2.5 then
-        dispatchMove(CFrame.new(target.X, hrp.Position.Y, target.Z), "Walk")
-        return true
     end
     return false
 end
@@ -4761,8 +4906,13 @@ local function stepAutoFarm()
         return
     end
 
-    -- 5b. Precise Crosshair sweep (walk every mark, then hold the last one)
+    -- 5b. Precise Crosshair sweep (optimal TSP tour, touch-verified tracking)
     if stepPrecise(hrp, particleScan) then
+        return
+    end
+
+    -- 5c. Triangulate area maximizer (stretch triangle across maximum AreaRings/marks)
+    if stepTriangulate(hrp, fieldCFrame.Position, fieldSize, particleScan) then
         return
     end
 
