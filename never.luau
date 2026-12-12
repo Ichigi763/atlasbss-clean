@@ -1270,13 +1270,19 @@ function NeverUI:CreateWindow(options)
 				track(UserInputService.InputBegan:Connect(function(input)
 					if isOpen and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 						local p = input.Position
-						local insetX, insetY = getGuiInset()
-						local px = p.X + insetX
-						local py = p.Y + insetY
+						local px, py = p.X, p.Y
 						local fp = frame.AbsolutePosition
 						local fs = frame.AbsoluteSize
-						if px < fp.X or px > fp.X + fs.X or py < fp.Y or py > fp.Y + fs.Y then
-							setOpen(false)
+						local bp = boxFrame.AbsolutePosition
+						local bs = boxFrame.AbsoluteSize
+						local inHeader = (px >= fp.X and px <= fp.X + fs.X and py >= fp.Y and py <= fp.Y + fs.Y)
+						local inBox = boxFrame.Visible and (px >= bp.X and px <= bp.X + bs.X and py >= bp.Y and py <= bp.Y + bs.Y)
+						if not inHeader and not inBox then
+							task.defer(function()
+								if isOpen then
+									setOpen(false)
+								end
+							end)
 						end
 					end
 				end))
