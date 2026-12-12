@@ -2646,7 +2646,7 @@ local function getBestToken(
     sproutLootMode: boolean?,
     lootCfg: { pos: Vector3, radius: number, killedAt: number?, untilAt: number, prioTokenLink: boolean, noTokenLink: boolean, ignoreTreats: boolean? }?
 ): (BasePart?, number)
-    if not State.CollectTokens then
+    if not State.CollectTokens and not sproutLootMode and not lootCfg then
         return nil, -math.huge
     end
 
@@ -5178,7 +5178,7 @@ local function stepAutoFarm()
             Engine._fastTweenBoost = true
             dispatchMove(CFrame.new(bestToken.Position.X, bestToken.Position.Y + 3, bestToken.Position.Z), "Tween", bestToken)
         else
-            dispatchMove(CFrame.new(bestToken.Position.X, fieldCFrame.Position.Y, bestToken.Position.Z), "Walk", bestToken)
+            dispatchMove(CFrame.new(bestToken.Position.X, bestToken.Position.Y, bestToken.Position.Z), "Walk", bestToken)
         end
         return
     elseif bestParticlePos then
@@ -5199,6 +5199,9 @@ local function stepAutoFarm()
     end
 
     -- 7. Pattern or Wander within field bounds when idle (always Walk on field)
+    if not sproutLootMode and not activeBossLoot then
+        Engine:SetActionStatus("Farming: " .. tostring(fieldName))
+    end
     local now = os.clock()
     if now - Engine._lastWanderTime >= WANDER_INTERVAL then
         Engine._lastWanderTime = now
