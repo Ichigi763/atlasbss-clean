@@ -6197,24 +6197,28 @@ stepAutoPlanters = function()
         local slotHarvPct = if method == "Manual" then (tonumber(State["PlanterHarvVal" .. math.min(idx, 3)]) or 100) else harvPct
         local slotNoSmoke = if method == "Manual" then State["PlanterNoSmoke" .. math.min(idx, 3)] == true else noSmoke
         if slotHarvEnabled and b.pct >= slotHarvPct and not (slotNoSmoke and b.smoking) then
+            Engine._planterHarvestCooldown = Engine._planterHarvestCooldown or {}
+            if Engine._planterHarvestCooldown[b.bulb] and now < Engine._planterHarvestCooldown[b.bulb] then
+                continue
+            end
             local targetPos = b.bulb.Position
             if (hrp.Position - targetPos).Magnitude > 12 then
                 if Engine._isMoving then
                     Engine:CancelMovement()
                 end
+                Engine:SetActionStatus("Planter: moving to harvest " .. tostring(b.name))
                 dispatchMove(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
                 return
             end
-            local didCollect = false
+            Engine._planterHarvestCooldown[b.bulb] = now + 15
+            local firePrompt = (getgenv and getgenv().fireproximityprompt) or rawget(_G, "fireproximityprompt")
             local plantersFolder = Workspace:FindFirstChild("Planters")
-            if plantersFolder then
+            if plantersFolder and type(firePrompt) == "function" then
                 for _, desc in ipairs(plantersFolder:GetDescendants()) do
-                    if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+                    if desc:IsA("ProximityPrompt") then
                         local pPos = desc.Parent and getInstancePosition(desc.Parent)
-                        if not pPos or (pPos - targetPos).Magnitude <= 20 then
-                            if pcall(fireproximityprompt, desc) then
-                                didCollect = true
-                            end
+                        if not pPos or (pPos - targetPos).Magnitude <= 22 then
+                            pcall(firePrompt, desc)
                         end
                     end
                 end
@@ -6222,19 +6226,36 @@ stepAutoPlanters = function()
             local events = ReplicatedStorage:FindFirstChild("Events")
             local collectEv = events and events:FindFirstChild("PlanterModelCollect")
             if collectEv and collectEv:IsA("RemoteEvent") then
-                if pcall(function() collectEv:FireServer(b.name) end) then
-                    didCollect = true
+                local shortName = string.gsub(tostring(b.name), "%s*Planter$", "")
+                pcall(function() collectEv:FireServer(b.name) end)
+                if shortName ~= "" and shortName ~= b.name then
+                    pcall(function() collectEv:FireServer(shortName) end)
                 end
             end
-            if didCollect then
-                Engine:SetActionStatus("Planter: harvested " .. tostring(b.name) .. " (" .. tostring(b.field) .. ")")
-                if b.field and b.field ~= "Unknown" then
-                    Engine._degradedFields[b.field] = now + 3600
+            -- Only confirm harvest, degrade field, and enter loot mode if the bulb actually disappears
+            local bulbRef, fieldRef, nameRef = b.bulb, b.field, b.name
+            task.delay(0.9, function()
+                if not bulbRef or not bulbRef.Parent then
+                    Engine:SetActionStatus("Planter: harvested " .. tostring(nameRef) .. " (" .. tostring(fieldRef) .. ")")
+                    if fieldRef and fieldRef ~= "Unknown" then
+                        Engine._degradedFields[fieldRef] = os.clock() + 3600
+                    end
+                    Engine._bossLoot = {
+                        pos = targetPos,
+                        radius = 45,
+                        killedAt = os.clock(),
+                        untilAt = os.clock() + 12,
+                        prioTokenLink = false,
+                        noTokenLink = false,
+                        ignoreTreats = true,
+                    }
+                else
+                    -- Still exists (likely not yours or server rejected): back off so we don't stall here
+                    if Engine._planterHarvestCooldown then
+                        Engine._planterHarvestCooldown[bulbRef] = os.clock() + 45
+                    end
                 end
-                if not Engine._bossLoot then
-                    Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false, ignoreTreats = true }
-                end
-            end
+            end)
             return
         end
     end
