@@ -1910,6 +1910,7 @@ local Engine = {
     _lastMMClickAt = 0,
     _lastMMActiveAt = 0,
     _mmActiveBoard = nil :: Instance?,
+    _planterRecords = {} :: { [number]: { id: number, owner: any, pos: Vector3, name: string, field: string } },
     _statusText = "Idle",
     _onStatusLog = nil :: ((string) -> ())?,
 }
@@ -5829,6 +5830,33 @@ function Engine:Start()
         end
     end))
 
+    -- Track live planter numeric IDs & owners from PlanterModelLoad / PlanterModelUnload for exact remote harvesting
+    pcall(function()
+        local events = ReplicatedStorage:FindFirstChild("Events")
+        local loadEv = events and events:FindFirstChild("PlanterModelLoad")
+        local unloadEv = events and events:FindFirstChild("PlanterModelUnload")
+        if loadEv and loadEv:IsA("RemoteEvent") then
+            Cleanup:AddConnection(loadEv.OnClientEvent:Connect(function(id, owner, pos, planterName)
+                if type(id) == "number" and typeof(pos) == "Vector3" then
+                    Engine._planterRecords[id] = {
+                        id = id,
+                        owner = owner,
+                        pos = pos,
+                        name = tostring(planterName or "Planter"),
+                        field = getNearestFieldName(pos) or "Unknown",
+                    }
+                end
+            end))
+        end
+        if unloadEv and unloadEv:IsA("RemoteEvent") then
+            Cleanup:AddConnection(unloadEv.OnClientEvent:Connect(function(id)
+                if type(id) == "number" then
+                    Engine._planterRecords[id] = nil
+                end
+            end))
+        end
+    end)
+
     Cleanup:AddConnection(RunService.Heartbeat:Connect(function()
         if not self._running or self._isRespawning then
             return
@@ -6226,10 +6254,26 @@ stepAutoPlanters = function()
             local events = ReplicatedStorage:FindFirstChild("Events")
             local collectEv = events and events:FindFirstChild("PlanterModelCollect")
             if collectEv and collectEv:IsA("RemoteEvent") then
-                local shortName = string.gsub(tostring(b.name), "%s*Planter$", "")
-                pcall(function() collectEv:FireServer(b.name) end)
-                if shortName ~= "" and shortName ~= b.name then
-                    pcall(function() collectEv:FireServer(shortName) end)
+                -- Match exact numeric planter ID from PlanterModelLoad (preferring our own planter)
+                local matchedId: number? = nil
+                local bestIdDist = 20
+                for pid, rec in pairs(Engine._planterRecords or {}) do
+                    if rec.owner == nil or rec.owner == LocalPlayer then
+                        local d = (rec.pos - targetPos).Magnitude
+                        if d < bestIdDist then
+                            bestIdDist = d
+                            matchedId = pid
+                        end
+                    end
+                end
+                if matchedId ~= nil then
+                    pcall(function() collectEv:FireServer(matchedId) end)
+                else
+                    local shortName = string.gsub(tostring(b.name), "%s*Planter$", "")
+                    pcall(function() collectEv:FireServer(b.name) end)
+                    if shortName ~= "" and shortName ~= b.name then
+                        pcall(function() collectEv:FireServer(shortName) end)
+                    end
                 end
             end
             -- Only confirm harvest, degrade field, and enter loot mode if the bulb actually disappears
