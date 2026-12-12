@@ -3956,11 +3956,11 @@ local function getTargetMonsterOffset(hrpPos: Vector3?): (CFrame?, string?, bool
 end
 
 local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
-    if not State.AvoidViciousSpikes or Engine._isMoving or hum.PlatformStand or hum.FloorMaterial == Enum.Material.Air then
+    if not State.AvoidViciousSpikes or hum.PlatformStand or hum.FloorMaterial == Enum.Material.Air then
         return
     end
     local now = os.clock()
-    if now - (Engine._lastMobJumpAt or 0) < 0.95 then
+    if now - (Engine._lastMobJumpAt or 0) < 0.25 then
         return
     end
     local monsters = Workspace:FindFirstChild("Monsters")
@@ -3971,13 +3971,17 @@ local function stepAvoidMobsJump(hrp: BasePart, hum: Humanoid)
         local mobHum = mob:FindFirstChildOfClass("Humanoid")
         if not mobHum or mobHum.Health > 0 then
             local mobPos = getInstancePosition(mob)
-            if mobPos and (mobPos - hrp.Position).Magnitude <= 28 then
-                Engine._lastMobJumpAt = now
-                pcall(function()
-                    hum.Jump = true
-                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                end)
-                return
+            if mobPos then
+                local flatDist = Vector3.new(mobPos.X - hrp.Position.X, 0, mobPos.Z - hrp.Position.Z).Magnitude
+                local dy = math.abs(mobPos.Y - hrp.Position.Y)
+                if flatDist <= 16 and dy <= 8 then
+                    Engine._lastMobJumpAt = now
+                    pcall(function()
+                        hum.Jump = true
+                        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                    end)
+                    return
+                end
             end
         end
     end
@@ -4996,11 +5000,13 @@ local function stepAutoFarm()
                 Engine._lastPortalAt = os.clock()
                 Engine._isMoving = true
                 task.spawn(function()
-                    local okMove = Engine:MoveTo(CFrame.new(portalPos + Vector3.new(0, 3, 0)))
-                    if okMove and Engine._running and not Engine._isRespawning then
-                        usePortal(portalInst)
-                        task.wait(1.2)
-                    end
+                    pcall(function()
+                        local okMove = Engine:MoveTo(CFrame.new(portalPos + Vector3.new(0, 3, 0)))
+                        if okMove and Engine._running and not Engine._isRespawning then
+                            usePortal(portalInst)
+                            task.wait(1.2)
+                        end
+                    end)
                     Engine._isMoving = false
                 end)
                 return
@@ -5864,7 +5870,12 @@ function Engine:Stop()
     self._mmActiveBoard = nil
     self._lastMMActiveAt = 0
     self._activeCombatMob = nil
+    self._pendingSpawner = nil
+    self._mondoLootKilledAt = nil
     self._bossLoot = nil
+    self._tokenLinkFocus = nil
+    self._tokenLinkSkipUntil = 0
+    self._bloomPoppedUntil = 0
     self._questRefreshGen = (self._questRefreshGen or 0) + 1
     self._questRefreshing = false
     self._questCacheAt = nil
@@ -6208,7 +6219,9 @@ stepAutoPlanters = function()
             end
             if didCollect then
                 Engine:SetActionStatus("Planter: harvested " .. tostring(b.name) .. " (" .. tostring(b.field) .. ")")
-                Engine._degradedFields[b.field] = now + 3600
+                if b.field and b.field ~= "Unknown" then
+                    Engine._degradedFields[b.field] = now + 3600
+                end
                 if not Engine._bossLoot then
                     Engine._bossLoot = { pos = targetPos, radius = 45, killedAt = now, untilAt = now + 12, prioTokenLink = true, noTokenLink = false, ignoreTreats = true }
                 end
@@ -7948,6 +7961,9 @@ end
 local function snapshotState()
     local snap = {}
     for key, value in pairs(State) do
+        if key == "StopEverything" then
+            continue
+        end
         local kind = type(value)
         if kind == "number" or kind == "string" or kind == "boolean" then
             snap[key] = value
