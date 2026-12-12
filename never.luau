@@ -8145,23 +8145,69 @@ local function setMobileToggle(enabled)
             sg.ResetOnSpawn = false
             sg.DisplayOrder = 9999
             local btn = Instance.new("TextButton")
-            btn.Size = UDim2.fromOffset(58, 24)
-            btn.Position = UDim2.new(0, 12, 0, 56)
-            btn.BackgroundColor3 = Color3.fromRGB(41, 74, 122)
+            btn.Size = UDim2.fromOffset(42, 42)
+            btn.Position = UDim2.new(0, 14, 0, 62)
+            btn.BackgroundColor3 = Color3.fromRGB(16, 12, 20)
+            btn.BackgroundTransparency = 0.22
             btn.BorderSizePixel = 0
-            btn.Font = Enum.Font.GothamBold
-            btn.TextSize = 12
-            btn.TextColor3 = Color3.new(1, 1, 1)
-            btn.Text = "Never"
+            btn.Text = ""
+            btn.AutoButtonColor = false
             btn.Active = true
             btn.Draggable = true
             btn.Parent = sg
+
             local corner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 4)
+            corner.CornerRadius = UDim.new(0, 11)
             corner.Parent = btn
+
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = Color3.fromRGB(255, 75, 210)
+            stroke.Transparency = 0.45
+            stroke.Thickness = 1.4
+            stroke.Parent = btn
+
+            -- Native Never bold italic "N" logo (matches never_avatar.svg without external asset deps)
+            local logo = Instance.new("Frame")
+            logo.Size = UDim2.fromOffset(26, 26)
+            logo.AnchorPoint = Vector2.new(0.5, 0.5)
+            logo.Position = UDim2.fromScale(0.5, 0.5)
+            logo.BackgroundTransparency = 1
+            logo.Parent = btn
+
+            local function makeBar(size, pos, rot, c1, c2, z)
+                local bar = Instance.new("Frame")
+                bar.Size = size
+                bar.AnchorPoint = Vector2.new(0.5, 0.5)
+                bar.Position = pos
+                bar.Rotation = rot
+                bar.BorderSizePixel = 0
+                bar.BackgroundColor3 = Color3.new(1, 1, 1)
+                bar.ZIndex = z
+                bar.Parent = logo
+                local bc = Instance.new("UICorner")
+                bc.CornerRadius = UDim.new(0, 2)
+                bc.Parent = bar
+                local grad = Instance.new("UIGradient")
+                grad.Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, c1),
+                    ColorSequenceKeypoint.new(1, c2),
+                })
+                grad.Rotation = 90
+                grad.Parent = bar
+                return bar
+            end
+
+            local pink = Color3.fromRGB(255, 95, 215)
+            local violet = Color3.fromRGB(145, 65, 255)
+            local brightPink = Color3.fromRGB(255, 195, 245)
+            makeBar(UDim2.fromOffset(6, 22), UDim2.fromScale(0.24, 0.5), 14, pink, violet, 2)
+            makeBar(UDim2.fromOffset(6, 22), UDim2.fromScale(0.76, 0.5), 14, pink, violet, 2)
+            makeBar(UDim2.fromOffset(6, 25), UDim2.fromScale(0.5, 0.5), -24, brightPink, pink, 3)
+
             btn.MouseButton1Click:Connect(function()
                 mobileUiVisible = not mobileUiVisible
                 Window:SetVisible(mobileUiVisible)
+                stroke.Transparency = mobileUiVisible and 0.35 or 0.65
             end)
             local ok = pcall(function() sg.Parent = CoreGui end)
             if not ok and LocalPlayer then
@@ -8373,7 +8419,7 @@ registerBound("FarmMultipleFields", addToggle(DebugSec, "Farm Multiple Fields", 
     State.FarmMultipleFields = val
     updateMultiFieldVisibility(val)
 end, false), updateMultiFieldVisibility)
-registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", false, function(val)
+registerBound("MobileToggleButton", addToggle(DebugSec, "Mobile Toggle Button", true, function(val)
     setMobileToggle(val)
 end, false), setMobileToggle)
 showConsoleToggle = registerBound("ShowConsole", addToggle(DebugSec, "Show Atlas Console", false, setShowConsole, false), setShowConsole)
