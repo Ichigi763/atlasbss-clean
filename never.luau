@@ -2138,13 +2138,47 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
             end
         end)
 
-        hum:MoveTo(targetCFrame.Position)
+        -- Use PathfindingService for longer inter-field walks (> 35 studs); keep direct MoveTo inside fields
+        local directDist = (hrp.Position - targetCFrame.Position).Magnitude
+        local waypoints: { Vector3 }? = nil
+        local waypointJumps: { boolean }? = nil
+        if directDist > 35 and not targetInst then
+            local PathfindingService = game:GetService("PathfindingService")
+            local okPath, path = pcall(function()
+                local p = PathfindingService:CreatePath({
+                    AgentRadius = 2.5,
+                    AgentHeight = 5,
+                    AgentCanJump = true,
+                    WaypointSpacing = 10,
+                })
+                p:ComputeAsync(hrp.Position, targetCFrame.Position)
+                return p
+            end)
+            if okPath and path and path.Status == Enum.PathStatus.Success then
+                local wps = path:GetWaypoints()
+                if #wps >= 2 then
+                    waypoints = {}
+                    waypointJumps = {}
+                    for i = 2, #wps do
+                        table.insert(waypoints, wps[i].Position)
+                        table.insert(waypointJumps, wps[i].Action == Enum.PathWaypointAction.Jump)
+                    end
+                end
+            end
+        end
+
+        local wpIdx = 1
+        local activeTarget = if waypoints and waypoints[1] then waypoints[1] else targetCFrame.Position
+        if waypoints and waypointJumps and waypointJumps[1] then
+            hum.Jump = true
+        end
+        hum:MoveTo(activeTarget)
 
         local startTime = os.clock()
         local lastMoveIssue = startTime
         local lastPos = hrp.Position
         local lastProgressTime = startTime
-        local maxDuration = math.max(2.5, (hrp.Position - targetCFrame.Position).Magnitude / math.max(hum.WalkSpeed, 16) + 2)
+        local maxDuration = math.max(2.5, directDist / math.max(hum.WalkSpeed, 16) + (if waypoints then 6 else 2))
 
         while self._running and not self._isRespawning and self._moveGeneration == myGen and not waitDone do
             if not getHumanoid(char) or not getRootPart(char) then
@@ -2159,9 +2193,21 @@ function Engine:MoveTo(targetCFrame: CFrame, forceMode: string?, targetInst: Ins
             if now - startTime > maxDuration then
                 break
             end
+            if waypoints and wpIdx < #waypoints then
+                local wpDist = Vector3.new(hrp.Position.X - activeTarget.X, 0, hrp.Position.Z - activeTarget.Z).Magnitude
+                if wpDist <= 5.5 then
+                    wpIdx += 1
+                    activeTarget = waypoints[wpIdx]
+                    if waypointJumps and waypointJumps[wpIdx] then
+                        hum.Jump = true
+                    end
+                    hum:MoveTo(activeTarget)
+                    lastMoveIssue = now
+                end
+            end
             if now - lastMoveIssue >= 0.25 then
                 lastMoveIssue = now
-                hum:MoveTo(targetCFrame.Position)
+                hum:MoveTo(activeTarget)
             end
             if State.UseJumpShortcuts then
                 if (hrp.Position - lastPos).Magnitude > 1.5 then
@@ -4921,7 +4967,8 @@ local function stepAutoFarm()
                 return
             end
         end
-        if State.UseRedCannon and not Engine._cannonDisabled and horizontalDistToField > 180 and (os.clock() - (Engine._lastCannonAt or 0) >= 6) then
+        local cannonReady = (not Engine._cannonRetryAt) or os.clock() >= Engine._cannonRetryAt
+        if State.UseRedCannon and cannonReady and horizontalDistToField > 180 and (os.clock() - (Engine._lastCannonAt or 0) >= 6) then
             local toys = Workspace:FindFirstChild("Toys")
             local cannon = toys and toys:FindFirstChild("Red Cannon")
             local cannonPos = cannon and getInstancePosition(cannon)
@@ -4957,11 +5004,49 @@ local function stepAutoFarm()
                         end
                     end
                     if not launched then
-                        Engine._cannonDisabled = true
+                        -- Retry after 60s instead of permanently disabling for the whole session
+                        Engine._cannonRetryAt = os.clock() + 60
+                    else
+                        -- Steer with Glider / Parachute toward target field (no tween)
+                        Engine:SetActionStatus("Парашют: лечу на поле")
+                        local curHum = getHumanoid()
+                        if curHum then
+                            task.wait(0.25)
+                            -- Trigger glider deploy (double-jump signal / Jump)
+                            pcall(function()
+                                curHum.Jump = true
+                                task.wait(0.1)
+                                curHum.Jump = true
+                            end)
+                            local gStart = os.clock()
+                            while Engine._running and not Engine._isRespawning and (os.clock() - gStart) < 12 do
+                                local cHrp = getRootPart()
+                                local cHum = getHumanoid()
+                                if not cHrp or not cHum then
+                                    break
+                                end
+                                local delta = Vector3.new(fieldCFrame.Position.X - cHrp.Position.X, 0, fieldCFrame.Position.Z - cHrp.Position.Z)
+                                local distFlat = delta.Magnitude
+                                if distFlat <= 14 or cHum.FloorMaterial ~= Enum.Material.Air and (os.clock() - gStart) > 1.2 then
+                                    break
+                                end
+                                if distFlat > 1 then
+                                    cHum:Move(delta.Unit, false)
+                                end
+                                RunService.Heartbeat:Wait()
+                            end
+                            local endHum = getHumanoid()
+                            if endHum then
+                                endHum:Move(Vector3.zero, false)
+                            end
+                        end
                     end
                     Engine._isMoving = false
                     if Engine._running and not Engine._isRespawning then
-                        Engine:MoveTo(fieldCFrame)
+                        local cHrp = getRootPart()
+                        if cHrp and (Vector3.new(cHrp.Position.X - fieldCFrame.Position.X, 0, cHrp.Position.Z - fieldCFrame.Position.Z).Magnitude > 22) then
+                            dispatchMove(fieldCFrame)
+                        end
                     end
                 end)
                 return
