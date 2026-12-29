@@ -34,6 +34,56 @@ local Window = SableUI.CreateWindow({
 	MobileButton = true,
 })
 
+-- BSS field & planter option icons (sprite atlas cached as a custom asset; optional)
+local BSS_ATLAS_COLS, BSS_ATLAS_CELL = 8, 40
+local function LoadBssIconAtlas()
+	local gca = (typeof(getcustomasset) == "function" and getcustomasset) or (typeof(getsynasset) == "function" and getsynasset)
+	if not gca then return nil end
+	local fname = "phoros_bss_icons_v1.png"
+	local has = false
+	if typeof(isfile) == "function" then
+		local okf, res = pcall(isfile, fname)
+		has = okf and res == true
+	end
+	if not has and typeof(writefile) == "function" then
+		local ok, bytes = pcall(game.HttpGet, game, "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/phoros_bss_icons.png")
+		if ok and type(bytes) == "string" and #bytes > 500 then
+			local okw = pcall(writefile, fname, bytes)
+			has = okw
+		end
+	end
+	if not has then return nil end
+	local okAsset, asset = pcall(gca, fname)
+	if okAsset and type(asset) == "string" and #asset > 0 then return asset end
+	return nil
+end
+local bssAtlasAsset = LoadBssIconAtlas()
+if bssAtlasAsset then
+	local iconCells = {
+		-- fields
+		["Pine Tree Forest"] = 0, ["Blue Flower Field"] = 1, ["Bamboo Field"] = 2, ["Stump Field"] = 3,
+		["Pepper Patch"] = 4, ["Coconut Field"] = 5, ["Sunflower Field"] = 6, ["Dandelion Field"] = 7,
+		["Mushroom Field"] = 8, ["Clover Field"] = 9, ["Spider Field"] = 10, ["Strawberry Field"] = 11,
+		["Rose Field"] = 12, ["Cactus Field"] = 13, ["Pumpkin Patch"] = 14, ["Pineapple Patch"] = 15,
+		["Mountain Top Field"] = 16,
+		-- planters
+		["Paper Planter"] = 17, ["Ticket Planter"] = 18, ["Sticker Planter"] = 19, ["Festive Planter"] = 20,
+		["Plastic Planter"] = 21, ["Candy Planter"] = 22, ["Red Clay Planter"] = 23, ["Blue Clay Planter"] = 24,
+		["Tacky Planter"] = 25, ["Pesticide Planter"] = 26, ["Petal Planter"] = 27, ["Heat-Treated Planter"] = 28,
+		["Hydroponic Planter"] = 29, ["The Planter Of Plenty"] = 30,
+	}
+	local map = {}
+	for name, idx in pairs(iconCells) do
+		map[name] = {
+			Image = bssAtlasAsset,
+			Offset = Vector2.new((idx % BSS_ATLAS_COLS) * BSS_ATLAS_CELL, math.floor(idx / BSS_ATLAS_COLS) * BSS_ATLAS_CELL),
+			Size = Vector2.new(BSS_ATLAS_CELL, BSS_ATLAS_CELL),
+		}
+	end
+	Window.OptionIcons = map
+end
+
+
 local StatusHUD = Window:CreateStatusWidget({ Title = "Phoros Active", Visible = false })
 StatusHUD:SetLine("field", "Field", "Pine Tree Forest")
 StatusHUD:SetLine("hph", "Hourly", "0")

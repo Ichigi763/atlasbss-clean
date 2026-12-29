@@ -240,6 +240,156 @@ local function Tween(obj, duration, props, style, dir)
     return t
 end
 
+-- Smooth height-animated expand / collapse (section cards, folders, inline dropdowns)
+local function SetupCollapsible(bodyWrap, body, chev, initialOpen)
+    local state = initialOpen and "open" or "closed"
+    local tween = nil
+    local chevTween = nil
+    local function CancelBodyTween()
+        if tween then pcall(function() tween:Cancel() end) tween = nil end
+    end
+    local function SyncChev(animated)
+        if not chev then return end
+        local target = (state == "open") and 90 or 0
+        if chevTween then pcall(function() chevTween:Cancel() end) chevTween = nil end
+        if animated then
+            chevTween = Tween(chev, 0.26, { Rotation = target }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        else
+            chev.Rotation = target
+        end
+    end
+    if initialOpen then
+        state = "open"
+        bodyWrap.Visible = true
+        bodyWrap.AutomaticSize = Enum.AutomaticSize.Y
+        bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+    else
+        state = "closed"
+        bodyWrap.Visible = false
+        bodyWrap.AutomaticSize = Enum.AutomaticSize.None
+        bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+    end
+    SyncChev(false)
+
+    local api = {}
+    function api.IsOpen() return state == "open" end
+    function api.SetOpen(open, animated)
+        open = open == true
+        if animated == nil then animated = true end
+        if open then
+            if state == "open" then return end
+            CancelBodyTween()
+            state = "open"
+            SyncChev(animated)
+            bodyWrap.Visible = true
+            local targetH = body.AbsoluteSize.Y
+            if (not animated) or targetH <= 1 then
+                bodyWrap.AutomaticSize = Enum.AutomaticSize.Y
+                bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+                return
+            end
+            bodyWrap.AutomaticSize = Enum.AutomaticSize.None
+            bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+            local tw = Tween(bodyWrap, 0.34, { Size = UDim2.new(1, 0, 0, targetH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            tween = tw
+            tw.Completed:Once(function()
+                if tween == tw and state == "open" then
+                    tween = nil
+                    bodyWrap.AutomaticSize = Enum.AutomaticSize.Y
+                    bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+                end
+            end)
+        else
+            if state == "closed" then return end
+            state = "closed"
+            SyncChev(animated)
+            CancelBodyTween()
+            if not animated then
+                bodyWrap.Visible = false
+                bodyWrap.AutomaticSize = Enum.AutomaticSize.None
+                bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+                return
+            end
+            local startH = bodyWrap.AbsoluteSize.Y
+            bodyWrap.AutomaticSize = Enum.AutomaticSize.None
+            bodyWrap.Size = UDim2.new(1, 0, 0, startH)
+            local tw = Tween(bodyWrap, 0.26, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
+            tween = tw
+            tw.Completed:Once(function()
+                if tween == tw and state == "closed" then
+                    tween = nil
+                    bodyWrap.Visible = false
+                end
+            end)
+        end
+    end
+    function api.Toggle(animated)
+        api.SetOpen(state ~= "open", animated)
+        return state == "open"
+    end
+    return api
+end
+
+-- Pointer-tracking drag loop (RenderStepped) shared by every slider for silky dragging
+local function MakeSliderDraggable(Window, hitArea, track, knob, baseSize, onDrag, onRelease)
+    local sliding = false
+    local dragConn = nil
+    local dragX, dragW = 0, 1
+    local hovered = false
+    local growTween = nil
+    local function Grow(size, dur)
+        if growTween then pcall(function() growTween:Cancel() end) end
+        growTween = Tween(knob, dur or 0.14, { Size = size }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    end
+    local function StartDrag()
+        sliding = true
+        dragX = track.AbsolutePosition.X
+        dragW = math.max(track.AbsoluteSize.X, 1)
+        Grow(baseSize + Vector2.new(4, 4), 0.14)
+        if dragConn then dragConn:Disconnect() dragConn = nil end
+        local last = os.clock()
+        local function frame()
+            local now = os.clock()
+            local dt = math.clamp(now - last, 0, 0.05)
+            last = now
+            local mouse = UserInputService:GetMouseLocation()
+            local rel = math.clamp((mouse.X - dragX) / dragW, 0, 1)
+            onDrag(rel, dt)
+        end
+        local mouse0 = UserInputService:GetMouseLocation()
+        onDrag(math.clamp((mouse0.X - dragX) / dragW, 0, 1), 0)
+        dragConn = RunService.RenderStepped:Connect(frame)
+        Window._Track(dragConn)
+    end
+    local function EndDrag()
+        if not sliding then return end
+        sliding = false
+        if dragConn then dragConn:Disconnect() dragConn = nil end
+        Grow(hovered and (baseSize + Vector2.new(2, 2)) or baseSize, 0.18)
+        if onRelease then onRelease() end
+    end
+    Window._Track(hitArea.InputBegan:Connect(function(input)
+        local ut = input.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+            StartDrag()
+        end
+    end))
+    Window._Track(UserInputService.InputEnded:Connect(function(input)
+        local ut = input.UserInputType
+        if sliding and (ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch) then
+            EndDrag()
+        end
+    end))
+    Window._Track(hitArea.MouseEnter:Connect(function()
+        hovered = true
+        if not sliding then Grow(baseSize + Vector2.new(2, 2), 0.14) end
+    end))
+    Window._Track(hitArea.MouseLeave:Connect(function()
+        hovered = false
+        if not sliding then Grow(baseSize, 0.14) end
+    end))
+end
+
 -- ============================================================================
 -- PURE-LUAU VECTOR ICON KIT (zero Unicode tofu, zero external PNGs needed)
 -- ============================================================================
@@ -301,6 +451,7 @@ local function addRightTriangle(root, P, A, B, c0, c1, zIndex, recolorable)
     if recolorable then
         blade:SetAttribute("VFill", true)
     else
+        blade.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
         Create("UIGradient", { Color = ColorSequence.new(c0, c1), Parent = blade })
     end
 end
@@ -340,7 +491,7 @@ local function GetMobiusImageAsset(customUrlOrB64)
     _mobiusAssetChecked = true
     local gca = (typeof(getcustomasset) == "function" and getcustomasset) or (typeof(getsynasset) == "function" and getsynasset)
     if not gca then return nil end
-    local fname = "phoros_mobius_smooth_v2.png"
+    local fname = "phoros_mobius_smooth_v3.png"
     local hasFile = (typeof(isfile) == "function") and pcall(function() return isfile(fname) end) and isfile(fname)
     if not hasFile and typeof(writefile) == "function" then
         if type(customUrlOrB64) == "string" and string.sub(customUrlOrB64, 1, 4) == "http" then
@@ -403,7 +554,7 @@ function VectorKit.DrawMobius3D(width, height, opts)
     local tint = opts.Color or Color3.fromRGB(248, 249, 252)
     local zIndex = opts.ZIndex or 3
 
-    local imgAsset = opts.ImageAsset or GetMobiusImageAsset(opts.ImageUrl or "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/phoros_mobius.png")
+    local imgAsset = opts.ImageAsset or GetMobiusImageAsset(opts.ImageUrl or "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/phoros_mobius.png?v=3")
     if imgAsset then
         local im = Create("ImageLabel", {
             Name = "MobiusImage",
@@ -762,7 +913,7 @@ function VectorKit.DrawMiniChartGraphic(size, zIndex)
             AnchorPoint = Vector2.new(0, 1),
             Position = UDim2.fromOffset(x0 + (i - 1) * (bw + gap), baseY),
             Size = UDim2.fromOffset(bw, ch * hf),
-            BackgroundColor3 = Color3.fromRGB(168, 52, 146),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             BorderSizePixel = 0,
             ZIndex = (zIndex or 2) + 1,
             Parent = card,
@@ -1005,29 +1156,73 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
     end
 
     -- Shared dropdown popup helper (used by both section:AddDropdown and rowApi:AddDropdown)
-    local function BuildDropdownCore(pill, selLbl, chev, cfg, getOptions, setOptions, multi, multiSet, getSelected, setSelected, callbacks)
-        local searchable = BoolOpt(cfg.Searchable, #getOptions() >= 5)
+    local function BuildDropdownCore(pill, selLbl, chev, cfg, getOptions, setOptions, multi, multiSet, getSelected, setSelected, callbacks, inlineHost, selIcon)
         local menu, isOpen = nil, false
+        local closingMenu = nil
         local menuConns = {}
+        local rowTween, menuTween, chevTween = nil, nil, nil
+        local inline = inlineHost ~= nil
 
         local function ClearMenuConns()
-            for _, c in ipairs(menuConns) do
-                pcall(function() c:Disconnect() end)
-            end
+            for _, c in ipairs(menuConns) do pcall(function() c:Disconnect() end) end
             table.clear(menuConns)
         end
 
-        local function CloseMenu()
-            ClearMenuConns()
-            if not isOpen then return end
-            isOpen = false
-            Tween(chev, 0.16, { Rotation = 0 })
-            if menu then
-                local old = menu
-                menu = nil
-                local t = Tween(old, 0.14, { Size = UDim2.fromOffset(old.Size.X.Offset, 0) })
-                t.Completed:Once(function() if old then old:Destroy() end end)
+        local function GetOptionIconInfo(opt)
+            local icons = cfg.OptionIcons
+            if icons == nil then icons = Window.OptionIcons end
+            if type(icons) == "function" then return icons(opt) end
+            if type(icons) == "table" then return icons[opt] end
+            return nil
+        end
+
+        local function ApplyIconProps(img, info)
+            if type(info) == "string" then
+                img.Image = info
+                img.ImageRectOffset = Vector2.zero
+                img.ImageRectSize = Vector2.zero
+            elseif type(info) == "table" then
+                local image = info.Image or info[1]
+                if not image then return false end
+                img.Image = image
+                img.ImageRectOffset = info.Offset or Vector2.zero
+                img.ImageRectSize = info.Size or Vector2.zero
+            else
+                return false
             end
+            return true
+        end
+
+        local function SyncPillIcon()
+            if not selIcon then return end
+            local opt = nil
+            if multi then
+                local count, only = 0, nil
+                for _, o in ipairs(getOptions()) do
+                    if multiSet[o] then count = count + 1 only = o end
+                end
+                if count == 1 then opt = only end
+            else
+                opt = getSelected()
+            end
+            local info = opt and GetOptionIconInfo(opt) or nil
+            if info and ApplyIconProps(selIcon, info) then
+                selIcon.Visible = true
+            else
+                selIcon.Visible = false
+            end
+        end
+        SyncPillIcon()
+
+        local function CancelMotionTweens()
+            if rowTween then pcall(function() rowTween:Cancel() end) rowTween = nil end
+            if menuTween then pcall(function() menuTween:Cancel() end) menuTween = nil end
+        end
+
+        local function RotateChev(deg)
+            if not chev then return end
+            if chevTween then pcall(function() chevTween:Cancel() end) end
+            chevTween = Tween(chev, 0.28, { Rotation = deg }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         end
 
         local function FireCallbacks()
@@ -1055,135 +1250,216 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             return tostring(#list) .. " selected"
         end
 
+        local function CloseMenu(instant)
+            ClearMenuConns()
+            if not isOpen and not menu and not closingMenu then return end
+            isOpen = false
+            RotateChev(0)
+            local old = menu
+            menu = nil
+            CancelMotionTweens()
+            if not old then return end
+            if inline then
+                local scale = math.max(Window.ScaleValue or 1, 0.5)
+                local startRowH = inlineHost.AbsoluteSize.Y / scale
+                local startMenuH = old.AbsoluteSize.Y / scale
+                if instant or startMenuH <= 1 then
+                    inlineHost.Size = UDim2.new(1, 0, 0, 30)
+                    old:Destroy()
+                    return
+                end
+                inlineHost.Size = UDim2.new(1, 0, 0, math.max(startRowH, 30))
+                old.Size = UDim2.new(1, 0, 0, startMenuH)
+                closingMenu = old
+                rowTween = Tween(inlineHost, 0.26, { Size = UDim2.new(1, 0, 0, 30) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
+                menuTween = Tween(old, 0.26, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
+                menuTween.Completed:Once(function()
+                    if closingMenu == old then
+                        closingMenu = nil
+                        if old.Parent then old:Destroy() end
+                    elseif old.Parent then
+                        old:Destroy()
+                    end
+                end)
+            else
+                closingMenu = old
+                Tween(old, 0.16, { Size = UDim2.fromOffset(old.Size.X.Offset, 0), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                task.delay(0.18, function()
+                    if closingMenu == old then closingMenu = nil end
+                    if old.Parent then old:Destroy() end
+                end)
+            end
+        end
+
+        local function MakeOptionRow(parent, opt, idx, zBaseIdx)
+            local isSel = multi and (multiSet[opt] == true) or ((not multi) and opt == getSelected())
+            local z = zBaseIdx or 6
+            local optBtn = Create("TextButton", {
+                LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = Window.Theme.PillHover,
+                BackgroundTransparency = isSel and 0 or 1, Text = "", AutoButtonColor = false,
+                ZIndex = z, Parent = parent,
+            }, { Corner(8) })
+            Window._BindTheme(optBtn, "BackgroundColor3", "PillHover")
+
+            local iconInfo = GetOptionIconInfo(opt)
+            local hasIcon = false
+            if iconInfo then
+                local ic = Create("ImageLabel", {
+                    Name = "OptIcon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0),
+                    Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, BorderSizePixel = 0,
+                    ScaleType = Enum.ScaleType.Fit, ZIndex = z + 1, Parent = optBtn,
+                })
+                hasIcon = ApplyIconProps(ic, iconInfo)
+                if not hasIcon then ic:Destroy() end
+            end
+            local textX = hasIcon and 31 or 10
+            local oLbl = Create("TextLabel", {
+                Position = UDim2.fromOffset(textX, 0), Size = UDim2.new(1, -textX - 26, 1, 0),
+                BackgroundTransparency = 1, Text = tostring(opt),
+                FontFace = isSel and Fonts.SemiBold or Fonts.Medium, TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+                TextColor3 = isSel and Window.Theme.TextPrimary or Window.Theme.TextSecondary,
+                ZIndex = z + 1, Parent = optBtn,
+            })
+            local chk = CreateIcon("rbxassetid://10709790644", 13, Window.Theme.TextPrimary, z + 2)
+            chk.AnchorPoint = Vector2.new(1, 0.5)
+            chk.Position = UDim2.new(1, -8, 0.5, 0)
+            chk.Visible = isSel
+            chk.Parent = optBtn
+
+            local hoverTween = nil
+            table.insert(menuConns, optBtn.MouseEnter:Connect(function()
+                if hoverTween then pcall(function() hoverTween:Cancel() end) end
+                hoverTween = Tween(optBtn, 0.12, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            end))
+            table.insert(menuConns, optBtn.MouseLeave:Connect(function()
+                local keep = multi and (multiSet[opt] == true) or ((not multi) and opt == getSelected())
+                if not keep then
+                    if hoverTween then pcall(function() hoverTween:Cancel() end) end
+                    hoverTween = Tween(optBtn, 0.12, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                end
+            end))
+            table.insert(menuConns, optBtn.MouseButton1Click:Connect(function()
+                if multi then
+                    multiSet[opt] = not multiSet[opt] or nil
+                    local on = multiSet[opt] == true
+                    optBtn.BackgroundTransparency = on and 0 or 1
+                    oLbl.TextColor3 = on and Window.Theme.TextPrimary or Window.Theme.TextSecondary
+                    oLbl.FontFace = on and Fonts.SemiBold or Fonts.Medium
+                    chk.Visible = on
+                    selLbl.Text = GetDisplayText()
+                    SyncPillIcon()
+                    FireCallbacks()
+                else
+                    setSelected(opt)
+                    selLbl.Text = GetDisplayText()
+                    SyncPillIcon()
+                    FireCallbacks()
+                    Window:CloseDropdowns()
+                end
+            end))
+            return optBtn
+        end
+
         local function OpenMenu()
             Window:CloseDropdowns()
+            CancelMotionTweens()
+            if closingMenu then
+                if closingMenu.Parent then closingMenu:Destroy() end
+                closingMenu = nil
+            end
+            if menu then
+                if menu.Parent then menu:Destroy() end
+                menu = nil
+            end
             isOpen = true
-            Window.DropdownCatcher.Visible = true
-            Tween(chev, 0.16, { Rotation = 180 })
+            RotateChev(180)
+            local opts = getOptions()
+            local n = math.max(#opts, 1)
+            local listH = n * 28 + (n - 1) * 2
+            local targetH = listH + 12
 
-            local opts     = getOptions()
-            searchable     = BoolOpt(cfg.Searchable, #opts >= 5)
+            if inline then
+                local m = Create("Frame", {
+                    Name = "DropdownMenu", Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 0, 0),
+                    BackgroundColor3 = Window.Theme.CardBgElevated, BorderSizePixel = 0,
+                    ClipsDescendants = true, Active = true, ZIndex = zBase + 4, Parent = inlineHost,
+                }, { Corner(10), Stroke(Window.Theme.PillBorder, 1, 0.30) })
+                Window._BindTheme(m, "BackgroundColor3", "CardBgElevated")
+                local ms = m:FindFirstChildOfClass("UIStroke")
+                if ms then Window._BindTheme(ms, "Color", "PillBorder") end
+                menu = m
+                local list = Create("Frame", {
+                    Name = "OptionList", Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, listH),
+                    BackgroundTransparency = 1, ZIndex = zBase + 5, Parent = m,
+                }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }) })
+                for idx, opt in ipairs(opts) do
+                    MakeOptionRow(list, opt, idx, zBase + 6)
+                end
+                inlineHost.Size = UDim2.new(1, 0, 0, 30)
+                rowTween = Tween(inlineHost, 0.34, { Size = UDim2.new(1, 0, 0, 30 + 6 + targetH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                menuTween = Tween(m, 0.34, { Size = UDim2.new(1, 0, 0, targetH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                table.insert(menuConns, UserInputService.InputBegan:Connect(function(input)
+                    if not isOpen then return end
+                    local ut = input.UserInputType
+                    if ut ~= Enum.UserInputType.MouseButton1 and ut ~= Enum.UserInputType.Touch then return end
+                    local mouse = UserInputService:GetMouseLocation()
+                    local function inside(g)
+                        if not g or not g.Parent then return false end
+                        local p, s = g.AbsolutePosition, g.AbsoluteSize
+                        return mouse.X >= p.X and mouse.X <= p.X + s.X and mouse.Y >= p.Y and mouse.Y <= p.Y + s.Y
+                    end
+                    if not (inside(m) or inside(pill)) then CloseMenu() end
+                end))
+                table.insert(Window.OpenDropdowns, CloseMenu)
+                return
+            end
+
+            -- Floating popup fallback (used by horizontal-row dropdowns)
+            Window.DropdownCatcher.Visible = true
             local shellPos = Window.Shell.AbsolutePosition
             local shellSz  = Window.Shell.AbsoluteSize
             local pillPos  = pill.AbsolutePosition
             local pillSize = pill.AbsoluteSize
             local scale    = math.max(Window.ScaleValue, 0.5)
-
             local shellW   = shellSz.X / scale
             local shellH   = shellSz.Y / scale
             local relX     = (pillPos.X - shellPos.X) / scale
             local relY     = (pillPos.Y - shellPos.Y) / scale
             local pW       = pillSize.X / scale
             local pH       = pillSize.Y / scale
-
             local menuW    = math.max(pW, 172)
-            local searchH  = searchable and 34 or 0
-            local desiredH = math.min(math.max(#opts, 1) * 30 + 12 + searchH, 214)
-
+            local desiredH = math.min(targetH, 320)
             local spaceBelow = shellH - (relY + pH + 6) - 8
             local spaceAbove = relY - 6 - 8
             local openUp     = (spaceBelow < desiredH) and (spaceAbove > spaceBelow)
-            local targetH    = math.min(desiredH, math.max(openUp and spaceAbove or spaceBelow, 76))
+            local targetBoxH = math.min(desiredH, math.max(openUp and spaceAbove or spaceBelow, 76))
             local menuX      = math.clamp(relX + pW - menuW, 8, math.max(8, shellW - menuW - 8))
             local menuY      = openUp and (relY - 6) or (relY + pH + 6)
-
-            menu = Create("Frame", {
+            local m = Create("Frame", {
                 Name = "DropdownMenu",
                 AnchorPoint = Vector2.new(0, openUp and 1 or 0),
                 Position = UDim2.fromOffset(menuX, menuY),
                 Size = UDim2.fromOffset(menuW, 0),
                 BackgroundColor3 = Window.Theme.CardBgElevated,
-                ClipsDescendants = true,
-                Active = true,
-                ZIndex = 96,
-                Parent = Window.OverlayLayer,
+                ClipsDescendants = true, Active = true, ZIndex = 96, Parent = Window.OverlayLayer,
             }, { Corner(13), Stroke(Window.Theme.PillBorder, 1, 0.25), Padding(6, 6, 6, 6) })
-
-            local optRows = {}
-            if searchable then
-                local sWrap = Create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = Window.Theme.InputBg,
-                    ClipsDescendants = true, ZIndex = 97, Parent = menu,
-                }, { PillCorner(), Padding(0, 10, 0, 10) })
-                local sInput = Create("TextBox", {
-                    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-                    Text = "", PlaceholderText = "Search...",
-                    PlaceholderColor3 = Window.Theme.TextMuted, TextColor3 = Window.Theme.TextPrimary,
-                    FontFace = Fonts.Medium, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
-                    ClipsDescendants = true, ClearTextOnFocus = false, ZIndex = 98, Parent = sWrap,
-                })
-                table.insert(menuConns, sInput:GetPropertyChangedSignal("Text"):Connect(function()
-                    local q = string.lower(sInput.Text)
-                    for _, entry in ipairs(optRows) do
-                        entry.Btn.Visible = (q == "") or (string.find(string.lower(tostring(entry.Opt)), q, 1, true) ~= nil)
-                    end
-                end))
-            end
-
+            Window._BindTheme(m, "BackgroundColor3", "CardBgElevated")
+            menu = m
             local scroll = Create("ScrollingFrame", {
-                Position = UDim2.fromOffset(0, searchH), Size = UDim2.new(1, 0, 1, -searchH),
-                BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
-                AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
-                ZIndex = 97, Parent = menu,
+                Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+                ScrollBarThickness = 2, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+                ZIndex = 97, Parent = m,
             }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }) })
-
-            for _, opt in ipairs(opts) do
-                local isSel = multi and (multiSet[opt] == true) or (opt == getSelected())
-                local optBtn = Create("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = Window.Theme.PillHover,
-                    BackgroundTransparency = isSel and 0 or 1, Text = "", AutoButtonColor = false,
-                    ZIndex = 98, Parent = scroll,
-                }, { Corner(8) })
-
-                local oLbl = Create("TextLabel", {
-                    Position = UDim2.fromOffset(9, 0), Size = UDim2.new(1, -26, 1, 0),
-                    BackgroundTransparency = 1, Text = tostring(opt),
-                    FontFace = isSel and Fonts.SemiBold or Fonts.Medium, TextSize = 12,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    TextTruncate = Enum.TextTruncate.AtEnd,
-                    TextColor3 = isSel and Window.Theme.TextPrimary or Window.Theme.TextSecondary,
-                    ZIndex = 99, Parent = optBtn,
-                })
-
-                local chk = CreateIcon("rbxassetid://10709790644", 13, Window.Theme.TextPrimary, 99)
-                chk.AnchorPoint = Vector2.new(1, 0.5)
-                chk.Position = UDim2.new(1, -8, 0.5, 0)
-                chk.Visible = isSel
-                chk.Parent = optBtn
-
-                table.insert(menuConns, optBtn.MouseEnter:Connect(function()
-                    Tween(optBtn, 0.1, { BackgroundTransparency = 0 })
-                end))
-                table.insert(menuConns, optBtn.MouseLeave:Connect(function()
-                    local keep = multi and (multiSet[opt] == true) or (opt == getSelected())
-                    if not keep then Tween(optBtn, 0.1, { BackgroundTransparency = 1 }) end
-                end))
-                table.insert(menuConns, optBtn.MouseButton1Click:Connect(function()
-                    if multi then
-                        multiSet[opt] = not multiSet[opt] or nil
-                        local on = multiSet[opt] == true
-                        optBtn.BackgroundTransparency = on and 0 or 1
-                        oLbl.TextColor3 = on and Window.Theme.TextPrimary or Window.Theme.TextSecondary
-                        chk.Visible = on
-                        selLbl.Text = GetDisplayText()
-                        FireCallbacks()
-                    else
-                        setSelected(opt)
-                        selLbl.Text = GetDisplayText()
-                        Window:CloseDropdowns()
-                        FireCallbacks()
-                    end
-                end))
-
-                table.insert(optRows, { Opt = opt, Btn = optBtn })
+            for idx, opt in ipairs(opts) do
+                MakeOptionRow(scroll, opt, idx, 98)
             end
-
-            Tween(menu, 0.22, { Size = UDim2.fromOffset(menuW, targetH) })
+            Tween(m, 0.22, { Size = UDim2.fromOffset(menuW, targetBoxH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
             table.insert(Window.OpenDropdowns, CloseMenu)
         end
 
         Window._Track(pill.MouseButton1Click:Connect(function()
-            if isOpen then Window:CloseDropdowns() else OpenMenu() end
+            if isOpen then CloseMenu() else OpenMenu() end
         end))
 
         return {
@@ -1197,6 +1473,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
                     setSelected(val)
                 end
                 selLbl.Text = GetDisplayText()
+                SyncPillIcon()
                 if not silent then FireCallbacks() end
             end,
             Get = function()
@@ -1214,6 +1491,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
                     setSelected(getOptions()[1])
                 end
                 selLbl.Text = GetDisplayText()
+                SyncPillIcon()
                 Window:CloseDropdowns()
             end,
             OnChanged = function(_, fn) table.insert(callbacks, fn) end,
@@ -1433,48 +1711,63 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         }, { PillCorner() })
         Window._BindTheme(knob, "BackgroundColor3", "SliderKnob")
 
-        local function SetValue(newVal, silent, animated)
+        local visualPct = pct
+        local fillTween, knobTween = nil, nil
+        local function StopPosTweens()
+            if fillTween then pcall(function() fillTween:Cancel() end) fillTween = nil end
+            if knobTween then pcall(function() knobTween:Cancel() end) knobTween = nil end
+        end
+        local function SnapVal(newVal)
             local snapped = math.floor((newVal - minVal) / step + 0.5) * step + minVal
-            value = math.clamp(snapped, minVal, maxVal)
-            local p = (value - minVal) / math.max(maxVal - minVal, 0.0001)
+            return math.clamp(snapped, minVal, maxVal)
+        end
+        local function PctOf(v)
+            return (v - minVal) / math.max(maxVal - minVal, 0.0001)
+        end
+        local function ApplyVisual(p)
+            visualPct = p
+            fill.Size = UDim2.new(p, 0, 1, 0)
+            knob.Position = UDim2.new(p, 0, 0.5, 0)
+        end
+        local function FireChange()
+            for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
+        end
+        local function SetValue(newVal, silent, animated)
+            StopPosTweens()
+            value = SnapVal(newVal)
+            local p = PctOf(value)
             valLbl.Text = FormatVal(value)
             if animated then
-                Tween(fill, 0.14, { Size = UDim2.new(p, 0, 1, 0) })
-                Tween(knob, 0.14, { Position = UDim2.new(p, 0, 0.5, 0) })
+                visualPct = p
+                fillTween = Tween(fill, 0.16, { Size = UDim2.new(p, 0, 1, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                knobTween = Tween(knob, 0.16, { Position = UDim2.new(p, 0, 0.5, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
             else
-                fill.Size = UDim2.new(p, 0, 1, 0)
-                knob.Position = UDim2.new(p, 0, 0.5, 0)
+                ApplyVisual(p)
             end
-            if not silent then
-                for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
-            end
+            if not silent then FireChange() end
         end
 
-        local sliding = false
-        local function UpdateMouse()
-            local x = UserInputService:GetMouseLocation().X
-            local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-            SetValue(minVal + (maxVal - minVal) * rel, false, false)
-        end
-
-        Window._Track(hitArea.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                sliding = true
-                Tween(knob, 0.1, { Size = UDim2.fromOffset(17, 17) })
-                UpdateMouse()
+        MakeSliderDraggable(Window, hitArea, track, knob, Vector2.new(14, 14), function(rel, dt)
+            StopPosTweens()
+            if dt and dt > 0 then
+                visualPct = visualPct + (rel - visualPct) * (1 - math.exp(-dt * 42))
+            else
+                visualPct = rel
             end
-        end))
-        Window._Track(UserInputService.InputChanged:Connect(function(input)
-            if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                UpdateMouse()
+            visualPct = math.clamp(visualPct, 0, 1)
+            ApplyVisual(visualPct)
+            local newVal = SnapVal(minVal + (maxVal - minVal) * visualPct)
+            if newVal ~= value then
+                value = newVal
+                valLbl.Text = FormatVal(value)
+                FireChange()
             end
-        end))
-        Window._Track(UserInputService.InputEnded:Connect(function(input)
-            if sliding and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-                sliding = false
-                Tween(knob, 0.14, { Size = UDim2.fromOffset(14, 14) })
-            end
-        end))
+        end, function()
+            local p = PctOf(value)
+            visualPct = p
+            fillTween = Tween(fill, 0.12, { Size = UDim2.new(p, 0, 1, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            knobTween = Tween(knob, 0.12, { Position = UDim2.new(p, 0, 0.5, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        end)
 
         return {
             Set = function(_, v, silent) SetValue(v, silent, true) end,
@@ -1546,6 +1839,12 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             return tostring(#list) .. " selected"
         end
 
+        local selIcon = Create("ImageLabel", {
+            LayoutOrder = 0, Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1,
+            BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, Visible = false,
+            ZIndex = zBase + 1, Parent = pill,
+        })
+
         local selLbl = Create("TextLabel", {
             LayoutOrder = 1,
             Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
@@ -1568,7 +1867,8 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             multi, multiSet,
             function() return selected end,
             function(s) selected = s end,
-            callbacks
+            callbacks,
+            row, selIcon
         )
     end
 
@@ -1956,7 +2256,8 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
                 multi, multiSet,
                 function() return selected end,
                 function(s) selected = s end,
-                callbacks
+                callbacks,
+                nil, nil
             )
         end
 
@@ -2029,40 +2330,56 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             }, { PillCorner() })
             Window._BindTheme(knob, "BackgroundColor3", "SliderKnob")
 
-            local function SetValue(newVal, silent)
+            local visualPct = pct
+            local fillTween, knobTween = nil, nil
+            local function StopPosTweens()
+                if fillTween then pcall(function() fillTween:Cancel() end) fillTween = nil end
+                if knobTween then pcall(function() knobTween:Cancel() end) knobTween = nil end
+            end
+            local function SnapVal(newVal)
                 local snapped = math.floor((newVal - minVal) / step + 0.5) * step + minVal
-                value = math.clamp(snapped, minVal, maxVal)
-                local p = (value - minVal) / math.max(maxVal - minVal, 0.0001)
-                valLbl.Text = FormatVal(value)
+                return math.clamp(snapped, minVal, maxVal)
+            end
+            local function PctOf(v)
+                return (v - minVal) / math.max(maxVal - minVal, 0.0001)
+            end
+            local function ApplyVisual(p)
+                visualPct = p
                 fill.Size = UDim2.new(p, 0, 1, 0)
                 knob.Position = UDim2.new(p, 0, 0.5, 0)
-                if not silent then
-                    for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
-                end
             end
-
-            local sliding = false
-            local function UpdateMouse()
-                local x = UserInputService:GetMouseLocation().X
-                local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-                SetValue(minVal + (maxVal - minVal) * rel, false)
+            local function FireChange()
+                for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
             end
-            Window._Track(hitArea.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    sliding = true
-                    UpdateMouse()
+            local function SetValue(newVal, silent)
+                StopPosTweens()
+                value = SnapVal(newVal)
+                local p = PctOf(value)
+                valLbl.Text = FormatVal(value)
+                ApplyVisual(p)
+                if not silent then FireChange() end
+            end
+            MakeSliderDraggable(Window, hitArea, track, knob, Vector2.new(12, 12), function(rel, dt)
+                StopPosTweens()
+                if dt and dt > 0 then
+                    visualPct = visualPct + (rel - visualPct) * (1 - math.exp(-dt * 42))
+                else
+                    visualPct = rel
                 end
-            end))
-            Window._Track(UserInputService.InputChanged:Connect(function(input)
-                if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                    UpdateMouse()
+                visualPct = math.clamp(visualPct, 0, 1)
+                ApplyVisual(visualPct)
+                local newVal = SnapVal(minVal + (maxVal - minVal) * visualPct)
+                if newVal ~= value then
+                    value = newVal
+                    valLbl.Text = FormatVal(value)
+                    FireChange()
                 end
-            end))
-            Window._Track(UserInputService.InputEnded:Connect(function(input)
-                if sliding and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-                    sliding = false
-                end
-            end))
+            end, function()
+                local p = PctOf(value)
+                visualPct = p
+                fillTween = Tween(fill, 0.12, { Size = UDim2.new(p, 0, 1, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                knobTween = Tween(knob, 0.12, { Position = UDim2.new(p, 0, 0.5, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            end)
 
             table.insert(items, { Obj = box, Height = 40 })
             Reflow()
@@ -2168,12 +2485,17 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         subStroke.Parent = subCard
         Window._BindTheme(subStroke, "Color", "CardBorder")
 
+        local subWrap = Create("Frame", {
+            Name = "BodyWrap", LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1,
+            ClipsDescendants = true, ZIndex = zBase, Parent = subCard,
+        })
         local subBody = Create("Frame", {
-            Name = "Body", LayoutOrder = 2,
-            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundTransparency = 1, Visible = isOpen, ZIndex = zBase, Parent = subCard,
+            Name = "Body", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = subWrap,
         }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 9) }) })
 
+        local collapse = nil
         local chev = nil
         if subCfg.Title and subCfg.Title ~= "" then
             local headBtn = Create("TextButton", {
@@ -2195,21 +2517,19 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
                 chev.Parent = headBtn
                 Window._OnThemeChanged(function() SetIconColor(chev, true, Window.Theme.TextMuted, false) end)
                 Window._Track(headBtn.MouseButton1Click:Connect(function()
-                    isOpen = not isOpen
-                    subBody.Visible = isOpen
-                    Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 })
+                    isOpen = collapse.Toggle(true)
                 end))
             end
         end
+        collapse = SetupCollapsible(subWrap, subBody, chev, isOpen)
 
         local subApi = {
             Window = Window, Tab = tab, Card = subCard, Body = subBody, Title = subCfg.Title or "",
-            SetOpen = function(_, st)
+            SetOpen = function(_, st, instant)
                 isOpen = st == true
-                subBody.Visible = isOpen
-                if chev then Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 }) end
+                collapse.SetOpen(isOpen, not instant)
             end,
-            GetOpen = function() return isOpen end,
+            GetOpen = function() return collapse.IsOpen() end,
         }
         if tab then table.insert(Window.AllSections, subApi) end
         local nextFolders = { table.unpack(parentFolders) }
@@ -2257,6 +2577,7 @@ function SableUI.CreateWindow(config)
     Window.Tabs              = {}
     Window.AllSections       = {}
     Window.SearchIndex       = {}
+    Window.OptionIcons       = {}
     Window.ActiveTab         = nil
     Window.Visible           = true
     Window.SidebarCollapsed  = false
@@ -2385,7 +2706,7 @@ function SableUI.CreateWindow(config)
     local Shell = Create("Frame", {
         Name = "Shell",
         Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Window.Theme.ShellTop,
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         ClipsDescendants = true,
@@ -2548,7 +2869,7 @@ function SableUI.CreateWindow(config)
         Name = "ActivePill",
         Position = UDim2.fromOffset(8, 4),
         Size = UDim2.new(1, -16, 0, 30),
-        BackgroundColor3 = Window.Theme.TabActiveTop,
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         Visible = false,
@@ -2599,7 +2920,7 @@ function SableUI.CreateWindow(config)
             for _, sec in ipairs(Window.AllSections) do
                 if sec.Card and sec.Card.Parent then sec.Card.Visible = true end
                 if Window._SavedFolderOpen and Window._SavedFolderOpen[sec] ~= nil then
-                    sec:SetOpen(Window._SavedFolderOpen[sec])
+                    sec:SetOpen(Window._SavedFolderOpen[sec], true)
                 end
             end
             Window._SavedFolderOpen = nil
@@ -2652,7 +2973,7 @@ function SableUI.CreateWindow(config)
                 local hasMatch = tabHit or (matchedSections[sec] == true)
                 if sec.Card and sec.Card.Parent then sec.Card.Visible = hasMatch end
                 if matchedSections[sec] and not sec:GetOpen() then
-                    sec:SetOpen(true)
+                    sec:SetOpen(true, true)
                 end
             end
 
@@ -3018,12 +3339,14 @@ function SableUI:SetVisible(state)
     self.Visible = state
     self:CloseDropdowns()
     self:_HideTooltip()
+    if self._VisTween then pcall(function() self._VisTween:Cancel() end) self._VisTween = nil end
     if state then
         self.Root.Visible = true
-        self.UIScale.Scale = self.ScaleValue * 0.94
-        Tween(self.UIScale, 0.28, { Scale = self.ScaleValue }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        self.UIScale.Scale = self.ScaleValue * 0.92
+        self._VisTween = Tween(self.UIScale, 0.40, { Scale = self.ScaleValue }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
     else
-        local t = Tween(self.UIScale, 0.18, { Scale = self.ScaleValue * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        local t = Tween(self.UIScale, 0.22, { Scale = self.ScaleValue * 0.90 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        self._VisTween = t
         t.Completed:Once(function()
             if not self.Visible and self.Root then self.Root.Visible = false end
         end)
@@ -3060,7 +3383,10 @@ end
 
 function SableUI:SetScale(scaleFloat)
     self.ScaleValue = math.clamp(scaleFloat, 0.5, 2.0)
-    if self.Visible then Tween(self.UIScale, 0.2, { Scale = self.ScaleValue }) end
+    if self.Visible then
+        if self._ScaleTween then pcall(function() self._ScaleTween:Cancel() end) end
+        self._ScaleTween = Tween(self.UIScale, 0.22, { Scale = self.ScaleValue }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    end
 end
 
 function SableUI:SetTheme(themeName)
@@ -3881,8 +4207,8 @@ function SableUI:AddTab(cfg, pIcon)
         Tween(nameLbl, 0.16, { TextColor3 = Window.Theme.TextPrimary })
         SetIconColor(iconObj, isImg, Window.Theme.TextPrimary, true)
 
-        page.Position = UDim2.fromOffset(0, 7)
-        Tween(page, 0.24, { Position = UDim2.fromOffset(0, 0) })
+        page.Position = UDim2.fromOffset(0, 11)
+        Tween(page, 0.30, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         Window:_MoveActivePill(btn, false)
     end
     tab._Select = SelectTab
@@ -3911,6 +4237,7 @@ function SableUI:AddTab(cfg, pIcon)
 
     if #Window.Tabs == 1 then
         task.defer(function()
+            if Window.ActiveTab ~= nil then return end
             Window.ActiveTab = tab
             page.Visible = true
             nameLbl.TextColor3 = Window.Theme.TextPrimary
@@ -4180,7 +4507,7 @@ function SableUI:AddTab(cfg, pIcon)
         local parent = ResolveParent(dCfg.Side or "Right")
         local card = Create("Frame", {
             Name = "DashboardCard", Size = UDim2.new(1, 0, 0, 111),
-            BackgroundColor3 = Color3.fromRGB(168, 40, 124), BorderSizePixel = 0,
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255), BorderSizePixel = 0,
             ClipsDescendants = true, Parent = parent,
         }, { Corner(13), Padding(12, 14, 14, 14) })
 
@@ -4241,7 +4568,7 @@ function SableUI:AddTab(cfg, pIcon)
         local parent = ResolveParent(dCfg.Side or "Right")
         local card = Create("Frame", {
             Name = "DiscordCard", Size = UDim2.new(1, 0, 0, 111),
-            BackgroundColor3 = Color3.fromRGB(94, 70, 214), BorderSizePixel = 0,
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255), BorderSizePixel = 0,
             ClipsDescendants = true, Parent = parent,
         }, { Corner(13), Padding(12, 14, 14, 14) })
 
@@ -4405,12 +4732,17 @@ function SableUI:AddTab(cfg, pIcon)
         cStroke.Parent = card
         Window._BindTheme(cStroke, "Color", "CardBorder")
 
+        local bodyWrap = Create("Frame", {
+            Name = "BodyWrap", LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1,
+            ClipsDescendants = true, Parent = card,
+        })
         local body = Create("Frame", {
-            Name = "Body", LayoutOrder = 2,
-            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundTransparency = 1, Visible = isOpen, Parent = card,
+            Name = "Body", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Parent = bodyWrap,
         }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }) })
 
+        local collapse = nil
         local chev = nil
         if sCfg.Title and sCfg.Title ~= "" then
             local headBtn = Create("TextButton", {
@@ -4432,21 +4764,19 @@ function SableUI:AddTab(cfg, pIcon)
                 chev.Parent = headBtn
                 Window._OnThemeChanged(function() SetIconColor(chev, true, Window.Theme.TextMuted, false) end)
                 Window._Track(headBtn.MouseButton1Click:Connect(function()
-                    isOpen = not isOpen
-                    body.Visible = isOpen
-                    Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 })
+                    isOpen = collapse.Toggle(true)
                 end))
             end
         end
+        collapse = SetupCollapsible(bodyWrap, body, chev, isOpen)
 
         local section = {
             Window = Window, Tab = tab, Card = card, Body = body, Title = sCfg.Title or "",
-            SetOpen = function(_, st)
+            SetOpen = function(_, st, instant)
                 isOpen = st == true
-                body.Visible = isOpen
-                if chev then Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 }) end
+                collapse.SetOpen(isOpen, not instant)
             end,
-            GetOpen = function() return isOpen end,
+            GetOpen = function() return collapse.IsOpen() end,
         }
         table.insert(Window.AllSections, section)
         AttachWidgets(Window, tab, section, body, { section }, 3)
