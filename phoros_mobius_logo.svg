@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="mFront" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#E6E9F0"/>
+      <stop offset="100%" stop-color="#B8C0CC"/>
+    </linearGradient>
+    <linearGradient id="mBack" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#707784"/>
+      <stop offset="50%" stop-color="#A6AEBC"/>
+      <stop offset="100%" stop-color="#DCE0E8"/>
+    </linearGradient>
+  </defs>
+  <!-- Back twisted loop -->
+  <path d="M64 64 C48 40 20 34 14 58 C9 78 26 96 48 86 C56 82 60 74 64 64 Z" fill="none" stroke="url(#mBack)" stroke-width="15" stroke-linecap="round"/>
+  <!-- Front luminous loop -->
+  <path d="M64 64 C80 40 108 34 114 58 C119 78 102 96 80 86 C70 81 56 47 46 42 C24 32 7 50 12 70 C18 94 46 88 64 64 Z" fill="none" stroke="url(#mFront)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
