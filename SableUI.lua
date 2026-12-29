@@ -328,86 +328,155 @@ local function SetVectorColor(root, color, animated)
     end
 end
 
--- True hardware-anti-aliased 3D Möbius strip rendered inside a ViewportFrame.
--- Zero external PNG uploads, zero rotated ClipsDescendants bugs, optional gentle 3D sway.
+-- Resolve silky-smooth ∞ ribbon asset once (uses getcustomasset when available, else nil -> WedgePart 3D fallback)
+local _mobiusAssetCached = nil
+local _mobiusAssetChecked = false
+local function GetMobiusImageAsset(customUrlOrB64)
+    if _mobiusAssetChecked then return _mobiusAssetCached end
+    _mobiusAssetChecked = true
+    local gca = (typeof(getcustomasset) == "function" and getcustomasset) or (typeof(getsynasset) == "function" and getsynasset)
+    if not gca then return nil end
+    local fname = "phoros_mobius_smooth_v1.png"
+    local hasFile = (typeof(isfile) == "function") and pcall(function() return isfile(fname) end) and isfile(fname)
+    if not hasFile and typeof(writefile) == "function" then
+        if type(customUrlOrB64) == "string" and string.sub(customUrlOrB64, 1, 4) == "http" then
+            local ok, bytes = pcall(game.HttpGet, game, customUrlOrB64)
+            if ok and type(bytes) == "string" and #bytes > 1000 then
+                pcall(writefile, fname, bytes)
+                hasFile = true
+            end
+        end
+    end
+    if hasFile then
+        local okAsset, asset = pcall(gca, fname)
+        if okAsset and type(asset) == "string" and #asset > 0 then
+            _mobiusAssetCached = asset
+            return asset
+        end
+    end
+    return nil
+end
+
+local function drawTri3D(parent, a, b, c, color)
+    local ab, ac, bc = b - a, c - a, c - b
+    local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+    if abd > acd and abd > bcd then
+        c, a = a, c
+    elseif acd > bcd and acd > abd then
+        a, b = b, a
+    end
+    ab, ac, bc = b - a, c - a, c - b
+    local right = ac:Cross(ab)
+    if right.Magnitude < 1e-6 then return end
+    right = right.Unit
+    local up = bc:Cross(right).Unit
+    local back = bc.Unit
+    local height = math.abs(ab:Dot(up))
+    if height < 0.005 then return end
+
+    local w1 = Create("WedgePart", {
+        Anchored = true, CanCollide = false, CastShadow = false,
+        Material = Enum.Material.SmoothPlastic, Color = color,
+        Size = Vector3.new(0.055, math.max(0.05, height), math.max(0.05, math.abs(ab:Dot(back)))),
+        CFrame = CFrame.fromMatrix((a + b) * 0.5, right, up, back),
+        Parent = parent,
+    })
+    local w2 = Create("WedgePart", {
+        Anchored = true, CanCollide = false, CastShadow = false,
+        Material = Enum.Material.SmoothPlastic, Color = color,
+        Size = Vector3.new(0.055, math.max(0.05, height), math.max(0.05, math.abs(ac:Dot(back)))),
+        CFrame = CFrame.fromMatrix((a + c) * 0.5, -right, up, -back),
+        Parent = parent,
+    })
+    return w1, w2
+end
+
+-- Renders our silky porcelain-white ∞ ribbon matching the exact reference silhouette:
+--   1) Prefers hardware-filtered PNG via getcustomasset (ZERO polygons, ZERO dots!)
+--   2) Falls back cleanly to EgoMoose WedgePart 3D ViewportFrame (for Roblox Studio / web preview)
 function VectorKit.DrawMobius3D(width, height, opts)
     opts = opts or {}
-    local segs = opts.Segments or 72
-    local ribbonW = opts.RibbonWidth or 0.72
-    local ribbonThick = opts.RibbonThickness or 0.055
-    local tint = opts.Color or Color3.fromRGB(246, 248, 252)
+    local tint = opts.Color or Color3.fromRGB(248, 249, 252)
     local zIndex = opts.ZIndex or 3
+
+    local imgAsset = opts.ImageAsset or GetMobiusImageAsset(opts.ImageUrl or "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/d9544b86bc9f61e1948c567363407940829cdbc3/phoros_mobius.png")
+    if imgAsset then
+        local im = Create("ImageLabel", {
+            Name = "MobiusImage",
+            Size = UDim2.fromOffset(width, height),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Image = imgAsset,
+            ImageColor3 = tint,
+            ScaleType = Enum.ScaleType.Fit,
+            ZIndex = zIndex,
+        })
+        if opts.Spin and opts.TrackFn then
+            local t0 = os.clock()
+            local conn
+            conn = RunService.RenderStepped:Connect(function()
+                if not im or not im.Parent then
+                    if conn then conn:Disconnect() end
+                    return
+                end
+                local dt = os.clock() - t0
+                im.Rotation = math.sin(dt * 0.55) * 2.2
+            end)
+            opts.TrackFn(conn)
+        end
+        return im
+    end
+
+    local segs = math.min(opts.Segments or 64, 72)
+    local ribbonHW = (opts.RibbonWidth or 0.88) * 0.5
 
     local vf = Create("ViewportFrame", {
         Name = "Mobius3D",
         Size = UDim2.fromOffset(width, height),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Ambient = opts.Ambient or Color3.fromRGB(165, 172, 185),
+        Ambient = opts.Ambient or Color3.fromRGB(176, 182, 194),
         LightColor = opts.LightColor or Color3.fromRGB(255, 255, 255),
-        LightDirection = opts.LightDirection or Vector3.new(-0.38, -0.62, -0.82),
+        LightDirection = opts.LightDirection or Vector3.new(-0.25, 0.35, -0.90),
         ZIndex = zIndex,
     })
 
     local world = Create("WorldModel", { Name = "World", Parent = vf })
     local model = Create("Model", { Name = "MobiusModel", Parent = world })
 
-    local function evalCenter(u)
-        return Vector3.new(1.68 * math.cos(u), 0.48 * math.sin(2 * u), 0.52 * math.sin(u))
-    end
-
-    local function evalFrame(u)
-        local c = evalCenter(u)
-        -- Purely C-infinity smooth radial-vertical Möbius half-twist (zero Frenet wobble/pinch!)
-        local tw = 0.5 * u
-        local rad = Vector3.new(math.cos(u), 0, math.sin(u))
-        local wDir = (rad * math.sin(tw) + Vector3.yAxis * math.cos(tw)).Unit
-        return c, wDir
+    local function evalEdges(u)
+        local c = Vector3.new(1.68 * math.sin(u), -0.58 * math.sin(2 * u), 0.52 * math.cos(u))
+        local bank = 0.36 * math.sin(u)
+        local wDir = Vector3.new(
+            math.sin(bank) * math.sin(u) * 0.25,
+            math.cos(bank),
+            -math.sin(bank) * math.cos(u)
+        ).Unit
+        return c - wDir * ribbonHW, c + wDir * ribbonHW
     end
 
     local step = (2 * math.pi) / segs
     for i = 0, segs - 1 do
-        local u0 = i * step
-        local u1 = (i + 1) * step
-        local um = (u0 + u1) * 0.5
-        local p0 = evalCenter(u0)
-        local p1 = evalCenter(u1)
-        local pm, wm = evalFrame(um)
-        local dir = (p1 - p0)
-        local segLen = dir.Magnitude
-        if segLen > 1e-4 then
-            local fwd = dir / segLen
-            local wOrtho = wm - fwd * wm:Dot(fwd)
-            if wOrtho.Magnitude < 1e-4 then wOrtho = Vector3.yAxis end
-            wOrtho = wOrtho.Unit
-            local right = fwd:Cross(wOrtho).Unit
-            local p = Create("Part", {
-                Name = "M" .. i,
-                Anchored = true,
-                CanCollide = false,
-                CastShadow = false,
-                Material = Enum.Material.SmoothPlastic,
-                Color = tint,
-                Size = Vector3.new(ribbonThick, ribbonW, segLen * 1.28),
-                CFrame = CFrame.fromMatrix(pm, right, wOrtho, -fwd),
-                Parent = model,
-            })
-            if opts.Recolorable then
-                p:SetAttribute("MColor", true)
-            end
-        end
+        local a0, a1 = evalEdges(i * step)
+        local b0, b1 = evalEdges((i + 1) * step)
+        local zMid = (a0.Z + a1.Z + b0.Z + b1.Z) * 0.25
+        local front = math.clamp((zMid + 0.65) / 1.3, 0, 1)
+        local shade = 0.64 + 0.36 * front
+        local col = Color3.new(tint.R * shade, tint.G * shade, math.min(1, tint.B * (shade + 0.02)))
+        drawTri3D(model, a0, b0, b1, col)
+        drawTri3D(model, a0, b1, a1, col)
     end
 
     local cam = Create("Camera", {
-        FieldOfView = opts.FOV or 34,
-        CFrame = CFrame.lookAt(opts.CamPos or Vector3.new(0, 0.22, 4.9), Vector3.zero),
+        FieldOfView = opts.FOV or 33,
+        CFrame = CFrame.lookAt(opts.CamPos or Vector3.new(0, 0.14, 5.2), Vector3.zero),
         Parent = vf,
     })
     vf.CurrentCamera = cam
 
     local baseRot = CFrame.Angles(
-        math.rad(opts.PitchDeg or 18),
-        math.rad(opts.YawDeg or -12),
+        math.rad(opts.PitchDeg or 10),
+        math.rad(opts.YawDeg or 6),
         math.rad(opts.RollDeg or 4)
     )
     model.WorldPivot = CFrame.identity
@@ -422,8 +491,8 @@ function VectorKit.DrawMobius3D(width, height, opts)
                 return
             end
             local dt = os.clock() - t0
-            local swayY = math.sin(dt * 0.45) * math.rad(14)
-            local swayX = math.cos(dt * 0.35) * math.rad(6)
+            local swayY = math.sin(dt * 0.45) * math.rad(12)
+            local swayX = math.cos(dt * 0.35) * math.rad(5)
             model:PivotTo(baseRot * CFrame.Angles(swayX, swayY, 0))
         end)
         opts.TrackFn(conn)
@@ -3959,20 +4028,19 @@ function SableUI:AddTab(cfg, pIcon)
             })
         end
 
-        -- Silky 3D white/silver Möbius strip centerpiece (ViewportFrame, zero ClipsDescendants bugs!)
-        local mobiusHero = VectorKit.DrawMobius3D(210, 118, {
-            Segments = 112,
-            RibbonWidth = 0.86,
-            RibbonThickness = 0.042,
-            Color = Color3.fromRGB(246, 248, 252),
-            Ambient = Color3.fromRGB(148, 156, 170),
+        -- Silky 3D white/silver ∞ ribbon centerpiece (exact reference match, zero ClipsDescendants bugs!)
+        local mobiusHero = VectorKit.DrawMobius3D(214, 118, {
+            Segments = 64,
+            RibbonWidth = 0.88,
+            Color = Color3.fromRGB(248, 249, 252),
+            Ambient = Color3.fromRGB(172, 178, 190),
             LightColor = Color3.fromRGB(255, 255, 255),
-            LightDirection = Vector3.new(-0.35, -0.60, -0.78),
-            CamPos = Vector3.new(0, 0.22, 5.15),
+            LightDirection = Vector3.new(-0.25, 0.35, -0.90),
+            CamPos = Vector3.new(0, 0.14, 5.2),
             FOV = 33,
-            PitchDeg = 16,
-            YawDeg = 8,
-            RollDeg = -2,
+            PitchDeg = 10,
+            YawDeg = 6,
+            RollDeg = 4,
             Spin = true,
             TrackFn = Window._Track,
             ZIndex = 3,
@@ -4208,15 +4276,17 @@ function SableUI:AddTab(cfg, pIcon)
             Stroke(Color3.fromRGB(255, 255, 255), 1, ringInfo[2]).Parent = r
         end
         local mobiusDisc = VectorKit.DrawMobius3D(104, 62, {
-            Segments = 64,
-            RibbonWidth = 0.78,
-            RibbonThickness = 0.06,
+            Segments = 48,
+            RibbonWidth = 0.88,
             Color = Color3.fromRGB(255, 255, 255),
-            Ambient = Color3.fromRGB(185, 182, 235),
+            Ambient = Color3.fromRGB(190, 188, 238),
             LightColor = Color3.fromRGB(255, 255, 255),
-            LightDirection = Vector3.new(-0.35, -0.65, -0.82),
-            CamPos = Vector3.new(0, 0.16, 4.85),
+            LightDirection = Vector3.new(-0.25, 0.35, -0.90),
+            CamPos = Vector3.new(0, 0.14, 5.2),
             FOV = 34,
+            PitchDeg = 10,
+            YawDeg = 6,
+            RollDeg = 4,
             Spin = true,
             TrackFn = Window._Track,
             ZIndex = 3,
