@@ -353,22 +353,16 @@ function VectorKit.DrawMobius3D(width, height, opts)
     local model = Create("Model", { Name = "MobiusModel", Parent = world })
 
     local function evalCenter(u)
-        return Vector3.new(1.62 * math.cos(u), 0.50 * math.sin(2 * u), 0.44 * math.sin(u))
+        return Vector3.new(1.68 * math.cos(u), 0.48 * math.sin(2 * u), 0.52 * math.sin(u))
     end
 
     local function evalFrame(u)
         local c = evalCenter(u)
-        local eps = 0.002
-        local t = (evalCenter(u + eps) - evalCenter(u - eps)).Unit
-        local upRef = Vector3.yAxis
-        local n0 = upRef:Cross(t)
-        if n0.Magnitude < 1e-4 then n0 = Vector3.zAxis:Cross(t) end
-        n0 = n0.Unit
-        local b0 = t:Cross(n0).Unit
-        -- Continuous Möbius half-twist (pi over 2*pi = 0.5 * u)
-        local tw = 0.5 * u + 0.35
-        local wDir = (b0 * math.cos(tw) + n0 * math.sin(tw)).Unit
-        return c, t, wDir
+        -- Purely C-infinity smooth radial-vertical Möbius half-twist (zero Frenet wobble/pinch!)
+        local tw = 0.5 * u
+        local rad = Vector3.new(math.cos(u), 0, math.sin(u))
+        local wDir = (rad * math.sin(tw) + Vector3.yAxis * math.cos(tw)).Unit
+        return c, wDir
     end
 
     local step = (2 * math.pi) / segs
@@ -378,12 +372,11 @@ function VectorKit.DrawMobius3D(width, height, opts)
         local um = (u0 + u1) * 0.5
         local p0 = evalCenter(u0)
         local p1 = evalCenter(u1)
-        local pm, _, wm = evalFrame(um)
+        local pm, wm = evalFrame(um)
         local dir = (p1 - p0)
         local segLen = dir.Magnitude
         if segLen > 1e-4 then
             local fwd = dir / segLen
-            -- Ensure width vector is perpendicular to segment chord
             local wOrtho = wm - fwd * wm:Dot(fwd)
             if wOrtho.Magnitude < 1e-4 then wOrtho = Vector3.yAxis end
             wOrtho = wOrtho.Unit
@@ -395,7 +388,7 @@ function VectorKit.DrawMobius3D(width, height, opts)
                 CastShadow = false,
                 Material = Enum.Material.SmoothPlastic,
                 Color = tint,
-                Size = Vector3.new(ribbonThick, ribbonW, segLen * 1.24),
+                Size = Vector3.new(ribbonThick, ribbonW, segLen * 1.28),
                 CFrame = CFrame.fromMatrix(pm, right, wOrtho, -fwd),
                 Parent = model,
             })
@@ -3968,18 +3961,18 @@ function SableUI:AddTab(cfg, pIcon)
 
         -- Silky 3D white/silver Möbius strip centerpiece (ViewportFrame, zero ClipsDescendants bugs!)
         local mobiusHero = VectorKit.DrawMobius3D(210, 118, {
-            Segments = 96,
-            RibbonWidth = 0.72,
-            RibbonThickness = 0.048,
+            Segments = 112,
+            RibbonWidth = 0.86,
+            RibbonThickness = 0.042,
             Color = Color3.fromRGB(246, 248, 252),
-            Ambient = Color3.fromRGB(152, 160, 174),
+            Ambient = Color3.fromRGB(148, 156, 170),
             LightColor = Color3.fromRGB(255, 255, 255),
-            LightDirection = Vector3.new(-0.42, -0.68, -0.78),
-            CamPos = Vector3.new(0, 0.18, 4.85),
+            LightDirection = Vector3.new(-0.35, -0.60, -0.78),
+            CamPos = Vector3.new(0, 0.22, 5.15),
             FOV = 33,
-            PitchDeg = 18,
-            YawDeg = -14,
-            RollDeg = 5,
+            PitchDeg = 16,
+            YawDeg = 8,
+            RollDeg = -2,
             Spin = true,
             TrackFn = Window._Track,
             ZIndex = 3,
