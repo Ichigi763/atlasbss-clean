@@ -32,37 +32,37 @@ local LocalPlayer = Players.LocalPlayer
 -- ============================================================================
 local Themes = {
     Dark = {
-        ShellTop        = Color3.fromRGB(58, 61, 67),
-        ShellBottom     = Color3.fromRGB(40, 42, 47),
-        ShellBorder     = Color3.fromRGB(108, 112, 122),
-        CanvasBg        = Color3.fromRGB(10, 11, 13),
-        CanvasBorder    = Color3.fromRGB(28, 30, 35),
-        CardBg          = Color3.fromRGB(17, 18, 21),
-        CardBgElevated  = Color3.fromRGB(23, 24, 28),
-        CardBorder      = Color3.fromRGB(36, 38, 44),
-        InputBg         = Color3.fromRGB(20, 21, 25),
-        InputBorder     = Color3.fromRGB(54, 57, 64),
-        PillBg          = Color3.fromRGB(38, 40, 46),
-        PillHover       = Color3.fromRGB(51, 54, 62),
-        PillBorder      = Color3.fromRGB(62, 65, 74),
-        TabActiveTop    = Color3.fromRGB(112, 116, 124),
-        TabActiveBottom = Color3.fromRGB(78, 81, 88),
-        TabActiveBorder = Color3.fromRGB(150, 154, 164),
-        ToggleOff       = Color3.fromRGB(44, 46, 52),
-        ToggleOn        = Color3.fromRGB(234, 236, 241),
-        ToggleKnobOff   = Color3.fromRGB(186, 190, 198),
+        ShellTop        = Color3.fromRGB(64, 68, 74),
+        ShellBottom     = Color3.fromRGB(48, 51, 57),
+        ShellBorder     = Color3.fromRGB(162, 168, 178),
+        CanvasBg        = Color3.fromRGB(13, 14, 17),
+        CanvasBorder    = Color3.fromRGB(38, 41, 48),
+        CardBg          = Color3.fromRGB(20, 22, 26),
+        CardBgElevated  = Color3.fromRGB(27, 29, 34),
+        CardBorder      = Color3.fromRGB(44, 47, 55),
+        InputBg         = Color3.fromRGB(25, 28, 33),
+        InputBorder     = Color3.fromRGB(66, 70, 79),
+        PillBg          = Color3.fromRGB(39, 42, 48),
+        PillHover       = Color3.fromRGB(52, 56, 64),
+        PillBorder      = Color3.fromRGB(78, 82, 92),
+        TabActiveTop    = Color3.fromRGB(118, 122, 132),
+        TabActiveBottom = Color3.fromRGB(82, 86, 95),
+        TabActiveBorder = Color3.fromRGB(178, 184, 196),
+        ToggleOff       = Color3.fromRGB(46, 49, 56),
+        ToggleOn        = Color3.fromRGB(236, 238, 242),
+        ToggleKnobOff   = Color3.fromRGB(176, 180, 188),
         ToggleKnobOn    = Color3.fromRGB(18, 19, 22),
-        SliderTrack     = Color3.fromRGB(49, 51, 58),
-        SliderFill      = Color3.fromRGB(234, 236, 241),
-        SliderKnob      = Color3.fromRGB(246, 247, 250),
+        SliderTrack     = Color3.fromRGB(52, 55, 62),
+        SliderFill      = Color3.fromRGB(242, 244, 248),
+        SliderKnob      = Color3.fromRGB(252, 253, 255),
         PrimaryBtnBg    = Color3.fromRGB(236, 238, 242),
-        PrimaryBtnText  = Color3.fromRGB(16, 17, 20),
+        PrimaryBtnText  = Color3.fromRGB(18, 20, 24),
         DangerBg        = Color3.fromRGB(190, 56, 68),
-        Accent          = Color3.fromRGB(186, 76, 162),
-        TextPrimary     = Color3.fromRGB(244, 245, 248),
-        TextSecondary   = Color3.fromRGB(196, 200, 208),
-        TextMuted       = Color3.fromRGB(134, 138, 148),
-        Divider         = Color3.fromRGB(34, 36, 42),
+        Accent          = Color3.fromRGB(196, 62, 154),
+        TextPrimary     = Color3.fromRGB(245, 247, 250),
+        TextSecondary   = Color3.fromRGB(213, 217, 223),
+        TextMuted       = Color3.fromRGB(143, 149, 158),
+        Divider         = Color3.fromRGB(38, 41, 48),
     },
     OLED = {
         ShellTop        = Color3.fromRGB(26, 28, 32),
@@ -168,7 +168,11 @@ local Themes = {
 -- ============================================================================
 -- UTILITIES & UNIVERSAL ICON RESOLVER
 -- ============================================================================
+local _lightFontOk, _lightFont = pcall(function()
+    return Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Light, Enum.FontStyle.Normal)
+end)
 local Fonts = {
+    Light    = (_lightFontOk and _lightFont) or Font.fromEnum(Enum.Font.Gotham),
     Regular  = Font.fromEnum(Enum.Font.Gotham),
     Medium   = Font.fromEnum(Enum.Font.GothamMedium),
     SemiBold = Font.fromEnum(Enum.Font.GothamBold),
@@ -232,9 +236,335 @@ local function Tween(obj, duration, props, style, dir)
     return t
 end
 
--- Universal icon creator: accepts "rbxassetid://...", numeric asset ID, or Unicode glyph
+-- ============================================================================
+-- PURE-LUAU VECTOR ICON KIT (zero Unicode tofu, zero external PNGs needed)
+-- ============================================================================
+local VectorKit = {}
+
+local function vCapsule(parent, len, thickness, cx, cy, rot, color, zIndex)
+    local f = Create("Frame", {
+        Name = "VBar",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(cx, cy),
+        Size = UDim2.fromOffset(len, thickness),
+        Rotation = rot or 0,
+        BackgroundColor3 = color or Color3.fromRGB(245, 247, 250),
+        BorderSizePixel = 0,
+        ZIndex = zIndex or 4,
+        Parent = parent,
+    }, { PillCorner() })
+    f:SetAttribute("VFill", true)
+    return f
+end
+
+local function vArc(parent, cx, cy, radius, thickness, startDeg, endDeg, color, zIndex)
+    local sweep = endDeg - startDeg
+    local segs = math.max(8, math.ceil(math.abs(sweep) / 18))
+    local stepRad = math.rad(sweep) / segs
+    local chord = 2 * radius * math.sin(math.abs(stepRad) / 2)
+    local len = chord + thickness * 0.45
+    for i = 0, segs - 1 do
+        local a = math.rad(startDeg) + stepRad * (i + 0.5)
+        vCapsule(parent, len, thickness,
+            cx + math.cos(a) * radius,
+            cy + math.sin(a) * radius,
+            math.deg(a) + 90, color, zIndex)
+    end
+end
+
+local function SetVectorColor(root, color, animated)
+    if not root or not root.Parent then return end
+    for _, inst in ipairs(root:GetDescendants()) do
+        if inst:IsA("Frame") and inst:GetAttribute("VFill") then
+            if animated then Tween(inst, 0.16, { BackgroundColor3 = color }) else inst.BackgroundColor3 = color end
+        elseif inst:IsA("UIStroke") and inst:GetAttribute("VStroke") then
+            if animated then Tween(inst, 0.16, { Color = color }) else inst.Color = color end
+        end
+    end
+end
+
+function VectorKit.DrawStar6(size, color, metallic, zIndex)
+    local holder = Create("Frame", {
+        Name = "Star6",
+        Size = UDim2.fromOffset(size, size),
+        BackgroundTransparency = 1,
+        ZIndex = zIndex or 3,
+    })
+    local c = size / 2
+    local R = size / 2
+    local w = math.max(1.5, size * 0.13)
+    local L = math.sqrt(math.max(1, R * R - w * w))
+    local slope = math.deg(math.atan(w / L))
+    local flat = color or Color3.fromRGB(245, 247, 250)
+    local bright = Color3.fromRGB(255, 255, 255)
+    local light  = Color3.fromRGB(233, 237, 242)
+    local mid    = Color3.fromRGB(143, 149, 159)
+    local dark   = Color3.fromRGB(69, 74, 82)
+
+    for i = 0, 5 do
+        local angle = i * 60 - 90
+        local rad = math.rad(angle)
+        local px = c + math.cos(rad) * (R * 0.5)
+        local py = c + math.sin(rad) * (R * 0.5)
+        local rot = angle - slope
+
+        local spike = Create("Frame", {
+            Name = "Spike",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(px, py),
+            Size = UDim2.fromOffset(L, w),
+            Rotation = rot,
+            BackgroundColor3 = metallic and mid or flat,
+            BorderSizePixel = 0,
+            ZIndex = zIndex or 3,
+            Parent = holder,
+        })
+        if not metallic then
+            spike:SetAttribute("VFill", true)
+        else
+            Create("UIGradient", {
+                Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, dark),
+                    ColorSequenceKeypoint.new(0.55, mid),
+                    ColorSequenceKeypoint.new(1, bright),
+                }),
+                Parent = spike,
+            })
+            local ridge = Create("Frame", {
+                Name = "Facet",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(px, py),
+                Size = UDim2.fromOffset(L * 0.94, math.max(1, w * 0.36)),
+                Rotation = rot,
+                BackgroundColor3 = light,
+                BorderSizePixel = 0,
+                ZIndex = (zIndex or 3) + 1,
+                Parent = holder,
+            })
+            Create("UIGradient", {
+                Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, mid),
+                    ColorSequenceKeypoint.new(0.55, light),
+                    ColorSequenceKeypoint.new(1, bright),
+                }),
+                Parent = ridge,
+            })
+        end
+    end
+
+    local hubSz = size * 0.22
+    local hub = Create("Frame", {
+        Name = "Hub",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(c, c),
+        Size = UDim2.fromOffset(hubSz, hubSz),
+        BackgroundColor3 = metallic and light or flat,
+        BackgroundTransparency = metallic and 0.04 or 0,
+        BorderSizePixel = 0,
+        ZIndex = (zIndex or 3) + 2,
+        Parent = holder,
+    }, { PillCorner() })
+    if not metallic then hub:SetAttribute("VFill", true) end
+    return holder
+end
+
+function VectorKit.DrawPowerIcon(size, color, zIndex)
+    local holder = Create("Frame", { Name = "PowerIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local c = size / 2
+    local th = math.max(1.4, size * 0.12)
+    local r = size * 0.32
+    vArc(holder, c, c, r, th, -46, 226, color, zIndex or 4)
+    vCapsule(holder, r * 1.32, th, c, c - r * 0.56, 90, color, zIndex or 4)
+    return holder
+end
+
+function VectorKit.DrawRefreshIcon(size, color, zIndex)
+    local holder = Create("Frame", { Name = "RefreshIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local c = size / 2
+    local th = math.max(1.4, size * 0.115)
+    local r = size * 0.31
+    local aEnd = 248
+    vArc(holder, c, c, r, th, -40, aEnd, color, zIndex or 4)
+    local radEnd = math.rad(aEnd)
+    local tipX = c + math.cos(radEnd) * r
+    local tipY = c + math.sin(radEnd) * r
+    local back = aEnd + 270
+    local barbLen = size * 0.25
+    for _, spread in ipairs({ -38, 38 }) do
+        local dir = math.rad(back + spread)
+        vCapsule(holder, barbLen, th,
+            tipX + math.cos(dir) * (barbLen * 0.5),
+            tipY + math.sin(dir) * (barbLen * 0.5),
+            back + spread, color, zIndex or 4)
+    end
+    return holder
+end
+
+function VectorKit.DrawChevron(size, color, dir, zIndex)
+    dir = dir or "down"
+    local holder = Create("Frame", { Name = "Chevron_" .. dir, Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local th = math.max(1.4, size * 0.145)
+    local function bar(x1, y1, x2, y2)
+        local dx, dy = (x2 - x1) * size, (y2 - y1) * size
+        local len = math.sqrt(dx * dx + dy * dy)
+        vCapsule(holder, len, th, ((x1 + x2) * 0.5) * size, ((y1 + y2) * 0.5) * size, math.deg(math.atan2(dy, dx)), color, zIndex or 4)
+    end
+    if dir == "down" then
+        bar(0.20, 0.34, 0.50, 0.66) bar(0.80, 0.34, 0.50, 0.66)
+    elseif dir == "up" then
+        bar(0.20, 0.66, 0.50, 0.34) bar(0.80, 0.66, 0.50, 0.34)
+    elseif dir == "right" then
+        bar(0.35, 0.20, 0.67, 0.50) bar(0.35, 0.80, 0.67, 0.50)
+    elseif dir == "left" then
+        bar(0.65, 0.20, 0.33, 0.50) bar(0.65, 0.80, 0.33, 0.50)
+    elseif dir == "upRight" then
+        bar(0.22, 0.78, 0.78, 0.22) bar(0.78, 0.22, 0.42, 0.22) bar(0.78, 0.22, 0.78, 0.58)
+    end
+    return holder
+end
+
+function VectorKit.DrawCheckIcon(size, color, zIndex)
+    local holder = Create("Frame", { Name = "CheckIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local th = math.max(1.5, size * 0.145)
+    local function bar(x1, y1, x2, y2)
+        local dx, dy = (x2 - x1) * size, (y2 - y1) * size
+        vCapsule(holder, math.sqrt(dx * dx + dy * dy), th, ((x1 + x2) * 0.5) * size, ((y1 + y2) * 0.5) * size, math.deg(math.atan2(dy, dx)), color, zIndex or 4)
+    end
+    bar(0.18, 0.52, 0.42, 0.76)
+    bar(0.42, 0.76, 0.84, 0.26)
+    return holder
+end
+
+function VectorKit.DrawSearchIcon(size, color, zIndex)
+    local holder = Create("Frame", { Name = "SearchIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local th = math.max(1.4, size * 0.12)
+    local d = size * 0.56
+    local lens = Create("Frame", {
+        Position = UDim2.fromOffset(size * 0.10, size * 0.10),
+        Size = UDim2.fromOffset(d, d),
+        BackgroundTransparency = 1,
+        ZIndex = zIndex or 4,
+        Parent = holder,
+    }, { PillCorner() })
+    local ls = Stroke(color or Color3.fromRGB(160, 166, 176), th, 0)
+    ls:SetAttribute("VStroke", true)
+    ls.Parent = lens
+    vCapsule(holder, size * 0.34, th, size * 0.72, size * 0.72, 45, color, zIndex or 4)
+    return holder
+end
+
+function VectorKit.DrawSidebarToggleIcon(size, color, zIndex)
+    local holder = Create("Frame", { Name = "SidebarToggleIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local th = math.max(1.3, size * 0.105)
+    local w, h = size * 0.88, size * 0.72
+    local box = Create("Frame", {
+        Position = UDim2.fromOffset((size - w) * 0.5, (size - h) * 0.5),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundTransparency = 1,
+        ZIndex = zIndex or 4,
+        Parent = holder,
+    }, { Corner(3) })
+    local bs = Stroke(color or Color3.fromRGB(170, 176, 186), th, 0)
+    bs:SetAttribute("VStroke", true)
+    bs.Parent = box
+    vCapsule(holder, h * 0.90, th, (size - w) * 0.5 + w * 0.36, size * 0.5, 90, color, zIndex or 4)
+    return holder
+end
+
+function VectorKit.DrawEyeSlashIcon(size, color, zIndex)
+    local holder = Create("Frame", { Name = "EyeSlashIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
+    local th = math.max(1.3, size * 0.105)
+    local w, h = size * 0.90, size * 0.56
+    local eye = Create("Frame", {
+        Position = UDim2.fromOffset((size - w) * 0.5, (size - h) * 0.5),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundTransparency = 1,
+        ZIndex = zIndex or 4,
+        Parent = holder,
+    }, { PillCorner() })
+    local es = Stroke(color or Color3.fromRGB(170, 176, 186), th, 0)
+    es:SetAttribute("VStroke", true)
+    es.Parent = eye
+    local pd = size * 0.24
+    local pupil = Create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(size * 0.5, size * 0.5),
+        Size = UDim2.fromOffset(pd, pd),
+        BackgroundColor3 = color or Color3.fromRGB(170, 176, 186),
+        BorderSizePixel = 0,
+        ZIndex = zIndex or 4,
+        Parent = holder,
+    }, { PillCorner() })
+    pupil:SetAttribute("VFill", true)
+    vCapsule(holder, size * 1.02, th, size * 0.5, size * 0.5, 42, color, zIndex or 4)
+    return holder
+end
+
+function VectorKit.DrawMiniChartGraphic(size, zIndex)
+    local holder = Create("Frame", { Name = "MiniChartGraphic", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 2 })
+    local cw, ch = size * 0.72, size * 0.62
+    local card = Create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(size * 0.54, size * 0.52),
+        Size = UDim2.fromOffset(cw, ch),
+        Rotation = 10,
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ZIndex = zIndex or 2,
+        Parent = holder,
+    }, { Corner(10) })
+    local heights = { 0.24, 0.38, 0.54, 0.74 }
+    local bw, gap = cw * 0.125, cw * 0.075
+    local totalW = #heights * bw + (#heights - 1) * gap
+    local x0 = (cw - totalW) * 0.5
+    local baseY = ch * 0.84
+    for i, hf in ipairs(heights) do
+        local bar = Create("Frame", {
+            AnchorPoint = Vector2.new(0, 1),
+            Position = UDim2.fromOffset(x0 + (i - 1) * (bw + gap), baseY),
+            Size = UDim2.fromOffset(bw, ch * hf),
+            BackgroundColor3 = Color3.fromRGB(168, 52, 146),
+            BorderSizePixel = 0,
+            ZIndex = (zIndex or 2) + 1,
+            Parent = card,
+        }, { PillCorner() })
+        Create("UIGradient", {
+            Rotation = 90,
+            Color = ColorSequence.new(Color3.fromRGB(214, 78, 178), Color3.fromRGB(124, 93, 240)),
+            Parent = bar,
+        })
+    end
+    return holder
+end
+
+-- Universal icon creator: accepts "vector:<name>", "rbxassetid://...", numeric asset ID, or Unicode glyph
 local function CreateIcon(iconInput, sizePx, color, zIndex)
     sizePx = sizePx or 16
+    color = color or Color3.fromRGB(220, 224, 232)
+    zIndex = zIndex or 3
+
+    if type(iconInput) == "string" and string.sub(iconInput, 1, 7) == "vector:" then
+        local vName = string.sub(iconInput, 8)
+        local el
+        if vName == "power" then el = VectorKit.DrawPowerIcon(sizePx, color, zIndex)
+        elseif vName == "refresh" then el = VectorKit.DrawRefreshIcon(sizePx, color, zIndex)
+        elseif vName == "search" then el = VectorKit.DrawSearchIcon(sizePx, color, zIndex)
+        elseif vName == "sidebar" then el = VectorKit.DrawSidebarToggleIcon(sizePx, color, zIndex)
+        elseif vName == "eyeslash" then el = VectorKit.DrawEyeSlashIcon(sizePx, color, zIndex)
+        elseif vName == "star6" then el = VectorKit.DrawStar6(sizePx, color, false, zIndex)
+        elseif vName == "star6_metal" then el = VectorKit.DrawStar6(sizePx, color, true, zIndex)
+        elseif vName == "check" then el = VectorKit.DrawCheckIcon(sizePx, color, zIndex)
+        elseif vName == "chevron_down" then el = VectorKit.DrawChevron(sizePx, color, "down", zIndex)
+        elseif vName == "chevron_right" then el = VectorKit.DrawChevron(sizePx, color, "right", zIndex)
+        elseif vName == "chevron_upright" then el = VectorKit.DrawChevron(sizePx, color, "upRight", zIndex)
+        else el = VectorKit.DrawStar6(sizePx, color, false, zIndex)
+        end
+        el.Name = "Icon"
+        el:SetAttribute("IsVectorIcon", true)
+        return el, false
+    end
+
     local isImage = false
     local assetStr = nil
 
@@ -257,9 +587,9 @@ local function CreateIcon(iconInput, sizePx, color, zIndex)
             Size = UDim2.fromOffset(sizePx, sizePx),
             BackgroundTransparency = 1,
             Image = assetStr,
-            ImageColor3 = color or Color3.fromRGB(220, 224, 232),
+            ImageColor3 = color,
             ScaleType = Enum.ScaleType.Fit,
-            ZIndex = zIndex or 3,
+            ZIndex = zIndex,
         }), true
     end
 
@@ -267,15 +597,20 @@ local function CreateIcon(iconInput, sizePx, color, zIndex)
         Name = "Icon",
         Size = UDim2.fromOffset(sizePx, sizePx),
         BackgroundTransparency = 1,
-        Text = tostring(iconInput or "○"),
+        Text = tostring(iconInput or ""),
         FontFace = Fonts.Medium,
         TextSize = math.max(sizePx - 2, 12),
-        TextColor3 = color or Color3.fromRGB(220, 224, 232),
-        ZIndex = zIndex or 3,
+        TextColor3 = color,
+        ZIndex = zIndex,
     }), false
 end
 
 local function SetIconColor(iconObj, isImage, color, animated)
+    if not iconObj then return end
+    if iconObj:GetAttribute("IsVectorIcon") then
+        SetVectorColor(iconObj, color, animated)
+        return
+    end
     local prop = isImage and "ImageColor3" or "TextColor3"
     if animated then
         Tween(iconObj, 0.16, { [prop] = color })
@@ -285,24 +620,11 @@ local function SetIconColor(iconObj, isImage, color, animated)
 end
 
 local function CreateStarburst(size, color, transparency)
-    local holder = Create("Frame", {
-        Name = "Starburst",
-        Size = UDim2.fromOffset(size, size),
-        BackgroundTransparency = 1,
-    })
-    for _, deg in ipairs({ 0, 52, 104, 156 }) do
-        Create("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.new(0.22, 0, 1, 0),
-            Rotation = deg,
-            BackgroundColor3 = color or Color3.fromRGB(245, 246, 248),
-            BackgroundTransparency = transparency or 0,
-            BorderSizePixel = 0,
-            Parent = holder,
-        }, { PillCorner() })
+    if transparency and transparency > 0 then
+        local st = VectorKit.DrawStar6(size, color, true, 2)
+        return st
     end
-    return holder
+    return VectorKit.DrawStar6(size, color, true, 4)
 end
 
 local function GetGuiParent()
@@ -319,8 +641,11 @@ end
 local function PopulateButtonContent(btn, iconInput, textStr, fgColor, textSize, zIndex)
     if iconInput and iconInput ~= "" then
         btn.Text = ""
+        local isAutoX = (btn.AutomaticSize == Enum.AutomaticSize.X or btn.AutomaticSize == Enum.AutomaticSize.XY)
         local inner = Create("Frame", {
-            Size = UDim2.fromScale(1, 1),
+            Size = isAutoX and UDim2.new(0, 0, 1, 0) or UDim2.fromScale(1, 1),
+            AutomaticSize = isAutoX and Enum.AutomaticSize.X or Enum.AutomaticSize.None,
+            ClipsDescendants = not isAutoX,
             BackgroundTransparency = 1,
             ZIndex = zIndex or 4,
             Parent = btn,
@@ -579,12 +904,11 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
                     ZIndex = 99, Parent = optBtn,
                 })
 
-                local chk = Create("TextLabel", {
-                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
-                    Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1, Text = "✓",
-                    FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Window.Theme.TextPrimary,
-                    Visible = isSel, ZIndex = 99, Parent = optBtn,
-                })
+                local chk = VectorKit.DrawCheckIcon(13, Window.Theme.TextPrimary, 99)
+                chk.AnchorPoint = Vector2.new(1, 0.5)
+                chk.Position = UDim2.new(1, -8, 0.5, 0)
+                chk.Visible = isSel
+                chk.Parent = optBtn
 
                 table.insert(menuConns, optBtn.MouseEnter:Connect(function()
                     Tween(optBtn, 0.1, { BackgroundTransparency = 0 })
@@ -735,15 +1059,26 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
 
         local subDrawer = nil
         local subMenuApi = nil
+        if cfg.ShowChevron and not cfg.SubMenu then
+            local chevRight = VectorKit.DrawChevron(11, Window.Theme.TextMuted, "right", zBase + 1)
+            chevRight.AnchorPoint = Vector2.new(1, 0.5)
+            chevRight.Position = UDim2.new(1, -52, 0.5, 0)
+            chevRight.Parent = row
+            Window._OnThemeChanged(function() SetVectorColor(chevRight, Window.Theme.TextMuted, false) end)
+        end
         if cfg.SubMenu then
             local subOpen = BoolOpt(cfg.SubMenuOpen, false)
-            local chev = Create("TextButton", {
-                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -54, 0.5, 0),
+            local chevBtn = Create("TextButton", {
+                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -50, 0.5, 0),
                 Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1,
-                Text = "›", Rotation = subOpen and 90 or 0, FontFace = Fonts.SemiBold, TextSize = 18,
-                TextColor3 = Window.Theme.TextMuted, AutoButtonColor = false, ZIndex = zBase + 1, Parent = row,
+                Text = "", AutoButtonColor = false, ZIndex = zBase + 1, Parent = row,
             })
-            Window._BindTheme(chev, "TextColor3", "TextMuted")
+            local chev = VectorKit.DrawChevron(12, Window.Theme.TextMuted, "right", zBase + 2)
+            chev.AnchorPoint = Vector2.new(0.5, 0.5)
+            chev.Position = UDim2.fromScale(0.5, 0.5)
+            chev.Rotation = subOpen and 90 or 0
+            chev.Parent = chevBtn
+            Window._OnThemeChanged(function() SetVectorColor(chev, Window.Theme.TextMuted, false) end)
             subDrawer = Create("Frame", {
                 LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = Window.Theme.InputBg, Visible = subOpen, ZIndex = zBase, Parent = wrapper,
@@ -771,7 +1106,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             })
             AttachWidgets(Window, tab, subMenuApi, subDrawer, subFolders, zBase)
 
-            Window._Track(chev.MouseButton1Click:Connect(function()
+            Window._Track(chevBtn.MouseButton1Click:Connect(function()
                 subMenuApi:SetOpen(not subOpen)
             end))
         end
@@ -978,12 +1313,9 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         }, { Create("UISizeConstraint", { MaxSize = Vector2.new(164, 28) }) })
         Window._BindTheme(selLbl, "TextColor3", "TextPrimary")
 
-        local chev = Create("TextLabel", {
-            Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1,
-            Text = "⌄", FontFace = Fonts.SemiBold, TextSize = 13,
-            TextColor3 = Window.Theme.TextMuted, ZIndex = zBase + 1, Parent = pill,
-        })
-        Window._BindTheme(chev, "TextColor3", "TextMuted")
+        local chev = VectorKit.DrawChevron(11, Window.Theme.TextMuted, "down", zBase + 1)
+        chev.Parent = pill
+        Window._OnThemeChanged(function() SetVectorColor(chev, Window.Theme.TextMuted, false) end)
 
         return BuildDropdownCore(
             pill, selLbl, chev, cfg,
@@ -1023,7 +1355,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         Window._BindTheme(btn, "BackgroundColor3", bgKey)
         if style ~= "Danger" then
             Window._BindTheme(lbl, "TextColor3", fgKey)
-            if ico then Window._BindTheme(ico, isImg and "ImageColor3" or "TextColor3", fgKey) end
+            if ico then Window._OnThemeChanged(function() SetIconColor(ico, isImg, Window.Theme[fgKey], false) end) end
         end
         if style == "Secondary" or style == "Compact" then
             local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
@@ -1190,7 +1522,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             Window._BindTheme(b, "BackgroundColor3", bgKey)
             if style ~= "Danger" then
                 Window._BindTheme(lbl, "TextColor3", fgKey)
-                if ico then Window._BindTheme(ico, isImg and "ImageColor3" or "TextColor3", fgKey) end
+                if ico then Window._OnThemeChanged(function() SetIconColor(ico, isImg, Window.Theme[fgKey], false) end) end
             end
             if style ~= "Primary" and style ~= "Danger" then
                 local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
@@ -1362,13 +1694,11 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             })
             Window._BindTheme(selLbl, "TextColor3", "TextPrimary")
 
-            local chev = Create("TextLabel", {
-                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-                Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1,
-                Text = "⌄", FontFace = Fonts.SemiBold, TextSize = 13,
-                TextColor3 = Window.Theme.TextMuted, ZIndex = zBase + 1, Parent = pill,
-            })
-            Window._BindTheme(chev, "TextColor3", "TextMuted")
+            local chev = VectorKit.DrawChevron(11, Window.Theme.TextMuted, "down", zBase + 1)
+            chev.AnchorPoint = Vector2.new(1, 0.5)
+            chev.Position = UDim2.new(1, 0, 0.5, 0)
+            chev.Parent = pill
+            Window._OnThemeChanged(function() SetVectorColor(chev, Window.Theme.TextMuted, false) end)
 
             RegisterSearch(dCfg.Name, rowFrame)
             Window:_AttachTooltip(pill, dCfg.Tooltip)
@@ -1614,13 +1944,12 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             })
             Window._BindTheme(header, "TextColor3", "TextPrimary")
             if collapsible then
-                chev = Create("TextLabel", {
-                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1,
-                    Text = "›", Rotation = isOpen and 90 or 0, FontFace = Fonts.SemiBold,
-                    TextSize = 16, TextColor3 = Window.Theme.TextMuted, ZIndex = zBase, Parent = headBtn,
-                })
-                Window._BindTheme(chev, "TextColor3", "TextMuted")
+                chev = VectorKit.DrawChevron(12, Window.Theme.TextMuted, "right", zBase + 1)
+                chev.AnchorPoint = Vector2.new(1, 0.5)
+                chev.Position = UDim2.new(1, 0, 0.5, 0)
+                chev.Rotation = isOpen and 90 or 0
+                chev.Parent = headBtn
+                Window._OnThemeChanged(function() SetVectorColor(chev, Window.Theme.TextMuted, false) end)
                 Window._Track(headBtn.MouseButton1Click:Connect(function()
                     isOpen = not isOpen
                     subBody.Visible = isOpen
@@ -1828,11 +2157,11 @@ function SableUI.CreateWindow(config)
         Name = "Shell",
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Window.Theme.ShellTop,
-        BackgroundTransparency = 0.08,
+        BackgroundTransparency = 0.16,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = Root,
-    }, { Corner(18) })
+    }, { Corner(16) })
     Window.Shell = Shell
 
     local ShellGrad = Create("UIGradient", {
@@ -1844,7 +2173,7 @@ function SableUI.CreateWindow(config)
         return ColorSequence.new(t.ShellTop, t.ShellBottom)
     end)
 
-    local ShellStroke = Stroke(Window.Theme.ShellBorder, 1, 0.4)
+    local ShellStroke = Stroke(Window.Theme.ShellBorder, 1, 0.58)
     ShellStroke.Parent = Shell
     BindTheme(ShellStroke, "Color", "ShellBorder")
 
@@ -1871,7 +2200,7 @@ function SableUI.CreateWindow(config)
         local customLogo, isImg = CreateIcon(logoIcon, 20, Window.Theme.TextPrimary, 3)
         customLogo.Position = UDim2.fromOffset(16, 16)
         customLogo.Parent = BrandHeader
-        BindTheme(customLogo, isImg and "ImageColor3" or "TextColor3", "TextPrimary")
+        OnThemeChanged(function() SetIconColor(customLogo, isImg, Window.Theme.TextPrimary, false) end)
     else
         local LogoStar = CreateStarburst(18, Window.Theme.TextPrimary, 0)
         LogoStar.Position = UDim2.fromOffset(17, 17)
@@ -1908,17 +2237,12 @@ function SableUI.CreateWindow(config)
     SearchStroke.Parent = SearchWrap
     BindTheme(SearchStroke, "Color", "InputBorder")
 
-    local SearchIcon = Create("TextLabel", {
-        Position = UDim2.fromOffset(10, 0),
-        Size = UDim2.fromOffset(18, 33),
-        BackgroundTransparency = 1,
-        Text = "⌕",
-        FontFace = Fonts.Medium,
-        TextSize = 15,
-        TextColor3 = Window.Theme.TextMuted,
-        Parent = SearchWrap,
-    })
-    BindTheme(SearchIcon, "TextColor3", "TextMuted")
+    local searchIconInput = config.SearchIcon or "vector:search"
+    local SearchIcon, searchIsImg = CreateIcon(searchIconInput, 14, Window.Theme.TextMuted, 3)
+    SearchIcon.AnchorPoint = Vector2.new(0, 0.5)
+    SearchIcon.Position = UDim2.new(0, 11, 0.5, 0)
+    SearchIcon.Parent = SearchWrap
+    OnThemeChanged(function() SetIconColor(SearchIcon, searchIsImg, Window.Theme.TextMuted, false) end)
 
     local SearchBox = Create("TextBox", {
         Name = "SearchBox",
@@ -1983,6 +2307,7 @@ function SableUI.CreateWindow(config)
         Position = UDim2.fromOffset(10, 4),
         Size = UDim2.new(1, -20, 0, 32),
         BackgroundColor3 = Window.Theme.TabActiveTop,
+        BackgroundTransparency = 0.24,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 1,
@@ -1999,7 +2324,7 @@ function SableUI.CreateWindow(config)
         return ColorSequence.new(t.TabActiveTop, t.TabActiveBottom)
     end)
 
-    local ActivePillStroke = Stroke(Window.Theme.TabActiveBorder, 1, 0.42)
+    local ActivePillStroke = Stroke(Window.Theme.TabActiveBorder, 1, 0.36)
     ActivePillStroke.Parent = ActivePill
     BindTheme(ActivePillStroke, "Color", "TabActiveBorder")
 
@@ -2126,28 +2451,31 @@ function SableUI.CreateWindow(config)
     })
     BindTheme(VersionLabel, "TextColor3", "TextMuted")
 
-    local function MakeFooterIconBtn(symbol, xOffset, tooltip, onClick)
+    local function MakeFooterIconBtn(vecName, xOffset, tooltip, onClick)
         local btn = Create("TextButton", {
             AnchorPoint = Vector2.new(1, 0.5),
             Position = UDim2.new(1, xOffset, 0.5, 0),
             Size = UDim2.fromOffset(26, 26),
             BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             BackgroundTransparency = 1,
-            Text = symbol,
-            FontFace = Fonts.Medium,
-            TextSize = 14,
-            TextColor3 = Window.Theme.TextMuted,
+            Text = "",
             AutoButtonColor = false,
             Parent = SidebarFooter,
         }, { Corner(7) })
-        BindTheme(btn, "TextColor3", "TextMuted")
+        local ic, icIsImg = CreateIcon(vecName, 15, Window.Theme.TextMuted, 4)
+        ic.AnchorPoint = Vector2.new(0.5, 0.5)
+        ic.Position = UDim2.fromScale(0.5, 0.5)
+        ic.Parent = btn
+        OnThemeChanged(function() SetIconColor(ic, icIsImg, Window.Theme.TextMuted, false) end)
         Window:_AttachTooltip(btn, tooltip)
 
         Track(btn.MouseEnter:Connect(function()
-            Tween(btn, 0.14, { BackgroundTransparency = 0.91, TextColor3 = Window.Theme.TextPrimary })
+            Tween(btn, 0.14, { BackgroundTransparency = 0.91 })
+            SetIconColor(ic, icIsImg, Window.Theme.TextPrimary, true)
         end))
         Track(btn.MouseLeave:Connect(function()
-            Tween(btn, 0.14, { BackgroundTransparency = 1, TextColor3 = Window.Theme.TextMuted })
+            Tween(btn, 0.14, { BackgroundTransparency = 1 })
+            SetIconColor(ic, icIsImg, Window.Theme.TextMuted, true)
         end))
         Track(btn.MouseButton1Click:Connect(onClick))
         return btn
@@ -2197,8 +2525,8 @@ function SableUI.CreateWindow(config)
         Window:CloseDropdowns()
     end))
 
-    MakeFooterIconBtn("◫", -40, "Collapse Sidebar", function() Window:ToggleSidebar() end)
-    MakeFooterIconBtn("⊘", -12, "Hide Menu (" .. Window.ToggleKey.Name .. ")", function() Window:SetVisible(false) end)
+    MakeFooterIconBtn("vector:sidebar", -40, "Collapse Sidebar", function() Window:ToggleSidebar() end)
+    MakeFooterIconBtn("vector:eyeslash", -12, "Hide Menu (" .. Window.ToggleKey.Name .. ")", function() Window:SetVisible(false) end)
 
     -- ========================================================================
     -- FLOATING MOBILE / QUICK REOPEN BUTTON (Draggable)
@@ -2226,7 +2554,7 @@ function SableUI.CreateWindow(config)
         mIco.AnchorPoint = Vector2.new(0.5, 0.5)
         mIco.Position = UDim2.fromScale(0.5, 0.5)
         mIco.Parent = MobileBtn
-        BindTheme(mIco, isImg and "ImageColor3" or "TextColor3", "TextPrimary")
+        OnThemeChanged(function() SetIconColor(mIco, isImg, Window.Theme.TextPrimary, false) end)
     else
         local mobStar = CreateStarburst(20, Window.Theme.TextPrimary, 0)
         mobStar.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -3353,11 +3681,11 @@ function SableUI:AddTab(cfg, pIcon)
         })
         tab._ActiveColumnsRow = row
         tab._LeftCol = Create("Frame", {
-            Name = "LeftColumn", Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            Name = "LeftColumn", Size = UDim2.new(0.55, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1, Parent = row,
         }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12) }) })
         tab._RightCol = Create("Frame", {
-            Name = "RightColumn", Position = UDim2.new(0.5, 6, 0, 0), Size = UDim2.new(0.5, -6, 0, 0),
+            Name = "RightColumn", Position = UDim2.new(0.55, 6, 0, 0), Size = UDim2.new(0.45, -6, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = row,
         }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12) }) })
     end
@@ -3378,62 +3706,108 @@ function SableUI:AddTab(cfg, pIcon)
         tab._Order += 1
         local heroCard = Create("Frame", {
             Name = "HeroBanner", LayoutOrder = tab._Order,
-            Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = Window.Theme.CardBgElevated,
+            Size = UDim2.new(1, 0, 0, 160), BackgroundColor3 = Window.Theme.CardBgElevated,
             BorderSizePixel = 0, ClipsDescendants = true, Parent = page,
-        }, { Corner(15) })
+        }, { Corner(13) })
         Window._BindTheme(heroCard, "BackgroundColor3", "CardBgElevated")
-        local hStroke = Stroke(Window.Theme.CardBorder, 1, 0)
+        local hStroke = Stroke(Window.Theme.CardBorder, 1, 0.2)
         hStroke.Parent = heroCard
         Window._BindTheme(hStroke, "Color", "CardBorder")
 
         local heroTop = Create("Frame", {
-            Size = UDim2.new(1, 0, 0, 100), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            Size = UDim2.new(1, 0, 0, 112), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             BorderSizePixel = 0, ClipsDescendants = true, Parent = heroCard,
-        })
+        }, { Corner(13) })
         local topGrad = Create("UIGradient", {
-            Rotation = 15,
+            Rotation = -30,
             Color = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Window.Theme.CardBg),
-                ColorSequenceKeypoint.new(0.6, Window.Theme.CardBgElevated),
-                ColorSequenceKeypoint.new(1, Window.Theme.PillBg),
+                ColorSequenceKeypoint.new(0.55, Window.Theme.CardBgElevated),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(48, 52, 60)),
             }),
             Parent = heroTop,
         })
         Window._BindTheme(topGrad, "Color", "CardBg", function(_, t)
             return ColorSequence.new({
                 ColorSequenceKeypoint.new(0, t.CardBg),
-                ColorSequenceKeypoint.new(0.6, t.CardBgElevated),
-                ColorSequenceKeypoint.new(1, t.PillBg),
+                ColorSequenceKeypoint.new(0.55, t.CardBgElevated),
+                ColorSequenceKeypoint.new(1, t.PillHover),
             })
         end)
 
-        local starMark = CreateStarburst(76, Color3.fromRGB(224, 228, 236), 0.14)
+        -- Subtle diagonal light ribbons on right half
+        local rays = Create("Frame", {
+            Name = "Rays",
+            Position = UDim2.fromScale(0.45, 0),
+            Size = UDim2.fromScale(0.55, 1),
+            BackgroundTransparency = 1,
+            ClipsDescendants = true,
+            Parent = heroTop,
+        })
+        for i, r in ipairs({
+            { 0.08, 42, 0.94 }, { 0.24, 18, 0.91 }, { 0.39, 58, 0.95 },
+            { 0.56, 26, 0.91 }, { 0.72, 74, 0.96 }, { 0.88, 16, 0.92 },
+        }) do
+            local beam = Create("Frame", {
+                Name = "Ray" .. i,
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(r[1], 0.5),
+                Size = UDim2.new(0, r[2], 1.7, 0),
+                Rotation = 26,
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BackgroundTransparency = r[3],
+                BorderSizePixel = 0,
+                Parent = rays,
+            })
+            Create("UIGradient", {
+                Rotation = 90,
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 1),
+                    NumberSequenceKeypoint.new(0.5, 0),
+                    NumberSequenceKeypoint.new(1, 1),
+                }),
+                Parent = beam,
+            })
+        end
+
+        -- Crisp faceted 6-point metallic star + subtle satellites
+        local starMark = VectorKit.DrawStar6(92, Color3.fromRGB(235, 239, 246), true, 3)
         starMark.AnchorPoint = Vector2.new(1, 0.5)
-        starMark.Position = UDim2.new(1, -24, 0.5, 0)
-        starMark.Rotation = 14
+        starMark.Position = UDim2.new(1, -24, 0.5, 2)
+        starMark.Rotation = 10
         starMark.Parent = heroTop
 
+        local sparkA = VectorKit.DrawStar6(14, Color3.fromRGB(215, 220, 228), false, 3)
+        sparkA.AnchorPoint = Vector2.new(0.5, 0.5)
+        sparkA.Position = UDim2.new(1, -132, 0, 24)
+        sparkA.Parent = heroTop
+
+        local sparkB = VectorKit.DrawStar6(9, Color3.fromRGB(165, 172, 182), false, 3)
+        sparkB.AnchorPoint = Vector2.new(0.5, 0.5)
+        sparkB.Position = UDim2.new(1, -18, 1, -20)
+        sparkB.Parent = heroTop
+
         local statsRow = Create("Frame", {
-            Size = UDim2.new(1, -120, 1, 0), BackgroundTransparency = 1, Parent = heroTop,
+            Size = UDim2.new(1, -130, 1, 0), BackgroundTransparency = 1, ZIndex = 4, Parent = heroTop,
         }, {
-            Padding(18, 22, 14, 22),
-            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 42) }),
+            Padding(20, 22, 14, 24),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 44) }),
         })
 
         local div = Create("Frame", {
-            Position = UDim2.fromOffset(0, 100), Size = UDim2.new(1, 0, 0, 1),
+            Position = UDim2.fromOffset(0, 112), Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = Window.Theme.Divider, BorderSizePixel = 0, Parent = heroCard,
         })
         Window._BindTheme(div, "BackgroundColor3", "Divider")
 
         local bottomBar = Create("Frame", {
-            Position = UDim2.fromOffset(0, 101), Size = UDim2.new(1, 0, 0, 49),
+            Position = UDim2.fromOffset(0, 113), Size = UDim2.new(1, 0, 0, 47),
             BackgroundColor3 = Window.Theme.CardBg, BorderSizePixel = 0, Parent = heroCard,
-        })
+        }, { Corner(13) })
         Window._BindTheme(bottomBar, "BackgroundColor3", "CardBg")
 
         local metaRow = Create("Frame", {
-            Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Parent = bottomBar,
+            Size = UDim2.new(0.52, 0, 1, 0), BackgroundTransparency = 1, Parent = bottomBar,
         }, {
             Padding(0, 12, 0, 22),
             Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 18) }),
@@ -3441,7 +3815,7 @@ function SableUI:AddTab(cfg, pIcon)
 
         local actionRow = Create("Frame", {
             AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
-            Size = UDim2.new(0.45, 0, 1, 0), BackgroundTransparency = 1, Parent = bottomBar,
+            Size = UDim2.new(0.48, 0, 1, 0), BackgroundTransparency = 1, Parent = bottomBar,
         }, {
             Padding(0, 14, 0, 0),
             Create("UIListLayout", {
@@ -3457,7 +3831,7 @@ function SableUI:AddTab(cfg, pIcon)
             local box = Create("Frame", {
                 Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Parent = statsRow,
-            }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }) })
+            }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }) })
 
             local lbl = Create("TextLabel", {
                 LayoutOrder = 1, Size = UDim2.new(0, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.X,
@@ -3467,23 +3841,23 @@ function SableUI:AddTab(cfg, pIcon)
             Window._BindTheme(lbl, "TextColor3", "TextMuted")
 
             local valLine = Create("Frame", {
-                LayoutOrder = 2, Size = UDim2.new(0, 0, 0, 40), AutomaticSize = Enum.AutomaticSize.X,
+                LayoutOrder = 2, Size = UDim2.new(0, 0, 0, 44), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Parent = box,
             }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, 3) }) })
 
             local numLbl = Create("TextLabel", {
-                Size = UDim2.new(0, 0, 0, 38), AutomaticSize = Enum.AutomaticSize.X,
+                Size = UDim2.new(0, 0, 0, 42), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Text = tostring(sCfg.Value or "0"),
-                FontFace = Fonts.SemiBold, TextSize = 36, TextColor3 = Window.Theme.TextPrimary, Parent = valLine,
+                FontFace = Fonts.Light, TextSize = 38, TextColor3 = Window.Theme.TextPrimary, Parent = valLine,
             })
             Window._BindTheme(numLbl, "TextColor3", "TextPrimary")
 
             local sufLbl = Create("TextLabel", {
-                Size = UDim2.new(0, 0, 0, 22), AutomaticSize = Enum.AutomaticSize.X,
+                Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Text = tostring(sCfg.Suffix or ""),
-                FontFace = Fonts.Medium, TextSize = 16, TextColor3 = Window.Theme.TextSecondary, Parent = valLine,
+                FontFace = Fonts.Regular, TextSize = 19, TextColor3 = Window.Theme.TextMuted, Parent = valLine,
             })
-            Window._BindTheme(sufLbl, "TextColor3", "TextSecondary")
+            Window._BindTheme(sufLbl, "TextColor3", "TextMuted")
 
             return {
                 Set = function(_, value, suffix)
@@ -3529,7 +3903,7 @@ function SableUI:AddTab(cfg, pIcon)
             local lbl, ico, isImg = PopulateButtonContent(btn, aCfg.Icon, aCfg.Text or "Action", Window.Theme[fgKey], 12, 4)
             Window._BindTheme(btn, "BackgroundColor3", bgKey)
             Window._BindTheme(lbl, "TextColor3", fgKey)
-            if ico then Window._BindTheme(ico, isImg and "ImageColor3" or "TextColor3", fgKey) end
+            if ico then Window._OnThemeChanged(function() SetIconColor(ico, isImg, Window.Theme[fgKey], false) end) end
             if not isPrimary then
                 local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
                 st.Parent = btn
@@ -3548,42 +3922,137 @@ function SableUI:AddTab(cfg, pIcon)
         dCfg = dCfg or {}
         local parent = ResolveParent(dCfg.Side or "Right")
         local card = Create("Frame", {
-            Name = "DashboardCard", Size = UDim2.new(1, 0, 0, 118),
-            BackgroundColor3 = Color3.fromRGB(140, 48, 126), BorderSizePixel = 0,
+            Name = "DashboardCard", Size = UDim2.new(1, 0, 0, 122),
+            BackgroundColor3 = Color3.fromRGB(168, 40, 124), BorderSizePixel = 0,
             ClipsDescendants = true, Parent = parent,
-        }, { Corner(15), Padding(16, 18, 16, 18) })
+        }, { Corner(13), Padding(16, 18, 16, 18) })
 
         Create("UIGradient", {
-            Rotation = 25,
+            Rotation = -30,
             Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(67, 29, 89)),
-                ColorSequenceKeypoint.new(0.55, Color3.fromRGB(125, 40, 115)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(184, 66, 153)),
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(93, 32, 90)),
+                ColorSequenceKeypoint.new(0.55, Color3.fromRGB(168, 40, 124)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(196, 62, 154)),
             }),
             Parent = card,
         })
-        Stroke(Color3.fromRGB(255, 196, 240), 1, 0.72).Parent = card
+        Stroke(Color3.fromRGB(255, 200, 240), 1, 0.72).Parent = card
+
+        local chartGfx = VectorKit.DrawMiniChartGraphic(78, 2)
+        chartGfx.AnchorPoint = Vector2.new(1, 0.5)
+        chartGfx.Position = UDim2.new(1, 6, 0.5, 4)
+        chartGfx.Parent = card
 
         Create("TextLabel", {
-            Size = UDim2.new(0.7, 0, 0, 20), BackgroundTransparency = 1,
+            Size = UDim2.new(0.68, 0, 0, 20), BackgroundTransparency = 1,
             Text = dCfg.Title or "Dashboard", FontFace = Fonts.SemiBold, TextSize = 15,
-            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 255, 255), Parent = card,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 4, Parent = card,
         })
         Create("TextLabel", {
-            Position = UDim2.fromOffset(0, 23), Size = UDim2.new(0.68, 0, 0, 30),
+            Position = UDim2.fromOffset(0, 24), Size = UDim2.new(0.65, 0, 0, 32),
             BackgroundTransparency = 1, Text = dCfg.Description or "Discover configs and track your sessions.",
             TextWrapped = true, FontFace = Fonts.Regular, TextSize = 11,
-            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 236, 250), Parent = card,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(250, 232, 246), ZIndex = 4, Parent = card,
         })
 
         local btn = Create("TextButton", {
             AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
             Size = UDim2.new(0, 0, 0, 29), AutomaticSize = Enum.AutomaticSize.X,
             BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-            Text = (dCfg.ButtonText or "Open Dashboard") .. "  ↗",
-            FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Color3.fromRGB(26, 18, 34),
-            AutoButtonColor = false, Parent = card,
-        }, { PillCorner(), Padding(0, 13, 0, 13) })
+            Text = "", AutoButtonColor = false, ZIndex = 4, Parent = card,
+        }, {
+            PillCorner(), Padding(0, 12, 0, 13),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
+        })
+        Create("TextLabel", {
+            LayoutOrder = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundTransparency = 1, Text = dCfg.ButtonText or "Open Dashboard",
+            FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Color3.fromRGB(70, 24, 68), ZIndex = 5, Parent = btn,
+        })
+        local arr = VectorKit.DrawChevron(11, Color3.fromRGB(70, 24, 68), "upRight", 5)
+        arr.LayoutOrder = 2
+        arr.Parent = btn
+
+        Window._Track(btn.MouseButton1Click:Connect(function()
+            if dCfg.Callback then task.spawn(dCfg.Callback) end
+        end))
+        return card
+    end
+
+    function tab:AddDiscordCard(dCfg)
+        dCfg = dCfg or {}
+        local parent = ResolveParent(dCfg.Side or "Right")
+        local card = Create("Frame", {
+            Name = "DiscordCard", Size = UDim2.new(1, 0, 0, 122),
+            BackgroundColor3 = Color3.fromRGB(94, 70, 214), BorderSizePixel = 0,
+            ClipsDescendants = true, Parent = parent,
+        }, { Corner(13), Padding(16, 18, 16, 18) })
+
+        Create("UIGradient", {
+            Rotation = -30,
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(52, 57, 142)),
+                ColorSequenceKeypoint.new(0.55, Color3.fromRGB(94, 70, 214)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(124, 93, 240)),
+            }),
+            Parent = card,
+        })
+        Stroke(Color3.fromRGB(205, 198, 255), 1, 0.72).Parent = card
+
+        -- Concentric sparkle rings + crisp 6-point stars
+        for _, ringInfo in ipairs({ { 42, 0.84 }, { 64, 0.90 }, { 86, 0.94 } }) do
+            local r = Create("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.new(1, -28, 0.5, 2),
+                Size = UDim2.fromOffset(ringInfo[1], ringInfo[1]),
+                BackgroundTransparency = 1,
+                ZIndex = 2,
+                Parent = card,
+            }, { PillCorner() })
+            Stroke(Color3.fromRGB(255, 255, 255), 1, ringInfo[2]).Parent = r
+        end
+        local bigS = VectorKit.DrawStar6(42, Color3.fromRGB(255, 255, 255), false, 3)
+        bigS.AnchorPoint = Vector2.new(0.5, 0.5)
+        bigS.Position = UDim2.new(1, -28, 0.5, 0)
+        bigS.Parent = card
+        local smS = VectorKit.DrawStar6(14, Color3.fromRGB(255, 255, 255), false, 3)
+        smS.AnchorPoint = Vector2.new(0.5, 0.5)
+        smS.Position = UDim2.new(1, 2, 0.5, -30)
+        smS.Parent = card
+        local tiS = VectorKit.DrawStar6(9, Color3.fromRGB(235, 232, 255), false, 3)
+        tiS.AnchorPoint = Vector2.new(0.5, 0.5)
+        tiS.Position = UDim2.new(1, -64, 0.5, 22)
+        tiS.Parent = card
+
+        Create("TextLabel", {
+            Size = UDim2.new(0.68, 0, 0, 20), BackgroundTransparency = 1,
+            Text = dCfg.Title or "Discord", FontFace = Fonts.SemiBold, TextSize = 15,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 4, Parent = card,
+        })
+        Create("TextLabel", {
+            Position = UDim2.fromOffset(0, 24), Size = UDim2.new(0.65, 0, 0, 32),
+            BackgroundTransparency = 1, Text = dCfg.Description or "Stay up to date, get help and share feedback.",
+            TextWrapped = true, FontFace = Fonts.Regular, TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(228, 225, 255), ZIndex = 4, Parent = card,
+        })
+
+        local btn = Create("TextButton", {
+            AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(0, 0, 0, 29), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            Text = "", AutoButtonColor = false, ZIndex = 4, Parent = card,
+        }, {
+            PillCorner(), Padding(0, 12, 0, 13),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
+        })
+        Create("TextLabel", {
+            LayoutOrder = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundTransparency = 1, Text = dCfg.ButtonText or "Join Discord",
+            FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Color3.fromRGB(58, 46, 152), ZIndex = 5, Parent = btn,
+        })
+        local arr = VectorKit.DrawChevron(11, Color3.fromRGB(58, 46, 152), "upRight", 5)
+        arr.LayoutOrder = 2
+        arr.Parent = btn
 
         Window._Track(btn.MouseButton1Click:Connect(function()
             if dCfg.Callback then task.spawn(dCfg.Callback) end
@@ -3595,16 +4064,22 @@ function SableUI:AddTab(cfg, pIcon)
         eCfg = eCfg or {}
         local parent = ResolveParent(eCfg.Side or "Right")
         local card = Create("Frame", {
-            Name = "ExitCard", Size = UDim2.new(1, 0, 0, 62),
+            Name = "ExitCard", Size = UDim2.new(1, 0, 0, 64),
             BackgroundColor3 = Window.Theme.CardBg, Parent = parent,
-        }, { Corner(15), Padding(12, 16, 12, 16) })
+        }, { Corner(13), Padding(12, 16, 12, 16) })
         Window._BindTheme(card, "BackgroundColor3", "CardBg")
-        local st = Stroke(Window.Theme.CardBorder, 1, 0)
+        local st = Stroke(Window.Theme.CardBorder, 1, 0.2)
         st.Parent = card
         Window._BindTheme(st, "Color", "CardBorder")
 
+        local pwr = VectorKit.DrawPowerIcon(20, Window.Theme.TextSecondary, 3)
+        pwr.AnchorPoint = Vector2.new(0, 0.5)
+        pwr.Position = UDim2.new(0, 2, 0.5, 0)
+        pwr.Parent = card
+        Window._OnThemeChanged(function() SetVectorColor(pwr, Window.Theme.TextSecondary, false) end)
+
         local titleLbl = Create("TextLabel", {
-            Position = UDim2.fromOffset(0, 2), Size = UDim2.new(0.7, 0, 0, 18),
+            Position = UDim2.fromOffset(32, 3), Size = UDim2.new(0.62, 0, 0, 18),
             BackgroundTransparency = 1, Text = eCfg.Title or ("Exit " .. Window.Title),
             FontFace = Fonts.SemiBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
             TextColor3 = Window.Theme.TextPrimary, Parent = card,
@@ -3612,7 +4087,7 @@ function SableUI:AddTab(cfg, pIcon)
         Window._BindTheme(titleLbl, "TextColor3", "TextPrimary")
 
         local descLbl = Create("TextLabel", {
-            Position = UDim2.fromOffset(0, 20), Size = UDim2.new(0.7, 0, 0, 16),
+            Position = UDim2.fromOffset(32, 21), Size = UDim2.new(0.64, 0, 0, 16),
             BackgroundTransparency = 1, Text = eCfg.Description or "Unloads the menu from the game",
             FontFace = Fonts.Regular, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
             TextColor3 = Window.Theme.TextMuted, Parent = card,
@@ -3684,13 +4159,12 @@ function SableUI:AddTab(cfg, pIcon)
             Window._BindTheme(header, "TextColor3", "TextPrimary")
 
             if collapsible then
-                chev = Create("TextLabel", {
-                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1,
-                    Text = "›", Rotation = isOpen and 90 or 0, FontFace = Fonts.SemiBold,
-                    TextSize = 18, TextColor3 = Window.Theme.TextMuted, Parent = headBtn,
-                })
-                Window._BindTheme(chev, "TextColor3", "TextMuted")
+                chev = VectorKit.DrawChevron(12, Window.Theme.TextMuted, "right", 4)
+                chev.AnchorPoint = Vector2.new(1, 0.5)
+                chev.Position = UDim2.new(1, 0, 0.5, 0)
+                chev.Rotation = isOpen and 90 or 0
+                chev.Parent = headBtn
+                Window._OnThemeChanged(function() SetVectorColor(chev, Window.Theme.TextMuted, false) end)
                 Window._Track(headBtn.MouseButton1Click:Connect(function()
                     isOpen = not isOpen
                     body.Visible = isOpen
@@ -3774,10 +4248,10 @@ function SableUI._RunDemo()
     local s2 = Hero:AddStat({ Label = "Honey per hour", Value = "5.30", Suffix = "T" })
     Hero:AddMeta({ Label = "Uptime", Value = "01:43:32" })
     Hero:AddMeta({ Label = "Server uptime", Value = "06:20:16" })
-    Hero:AddAction({ Text = "Stop all", Icon = "⏻", Primary = true, Callback = function()
+    Hero:AddAction({ Text = "Stop all", Icon = "vector:power", Primary = true, Callback = function()
         Window:Notify({ Title = "Stopped", Description = "All routines paused." })
     end })
-    Hero:AddAction({ Text = "Reset session stats", Icon = "↺", Callback = function()
+    Hero:AddAction({ Text = "Reset session stats", Icon = "vector:refresh", Callback = function()
         s1:Set("0.00", "T") s2:Set("0.00", "T")
     end })
 

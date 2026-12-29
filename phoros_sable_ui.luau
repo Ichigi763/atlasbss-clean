@@ -1,17 +1,22 @@
 --!nonstrict
 -- ============================================================================
 -- Phoros × SableUI v2.2 — Separate Preview Build (does NOT touch main!)
--- Uses Apple/iOS Frosted Dark Glass UI (SableUI v2.2) with live BSS stats,
--- all 10 Phoros tabs, Theme/Scale switcher, Status HUD, Bee & Amulet Modals,
--- Anti Lag + FPS Cap (pcall-safe for Real 3.5.2), and Field Anomaly toggles.
+-- Styled to match the frosted glass reference layout:
+--   • Exact monochrome Lucide rbxassetid:// icons extracted from Phoros main
+--   • Pure-Luau vector icons (zero tofu boxes, zero OS color emojis)
+--   • Sharp 6-point metallic chrome star + diagonal ray ribbons in Hero Banner
+--   • Split oversized light honey readout (e.g. "9.15" + dimmed "T")
+--   • Translucent frosted slate outer shell + recessed near-black panel
+--   • Dashboard + Discord gradient promo cards + Exit card w/ vector power icon
+--   • pcall-safe loader, Anti Lag (restore on OFF), FPS Cap, clean destroy loop
 -- ============================================================================
 
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local LocalPlayer = Players.LocalPlayer
 
--- Load SableUI v2.2 from separate sable-ui-preview branch (pcall + compile check)
-local SABLE_URL = "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/SableUI.lua"
+-- Load SableUI v2.2 from separate sable-ui-preview branch (cache-busted + pcall-safe)
+local SABLE_URL = "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/SableUI.lua?t=" .. tostring(os.time())
 local okHttp, sableSrc = pcall(game.HttpGet, game, SABLE_URL)
 assert(okHttp and type(sableSrc) == "string" and #sableSrc > 0, "Failed to fetch SableUI: " .. tostring(sableSrc))
 local sableChunk, compileErr = loadstring(sableSrc)
@@ -21,8 +26,12 @@ assert(type(SableUI) == "table" and type(SableUI.CreateWindow) == "function", "I
 
 local Window = SableUI.CreateWindow({
 	Title = "Phoros",
-	Version = "SableUI v2.2",
+	Version = "v1.3.88",
 	Theme = "Dark",
+	Size = Vector2.new(910, 610),
+	MinSize = Vector2.new(820, 480),
+	SidebarWidth = 192,
+	SearchIcon = "rbxassetid://10734943674", -- exact icon from main
 	ToggleKey = Enum.KeyCode.RightShift,
 	MobileButton = true,
 })
@@ -41,6 +50,10 @@ local state = {
 	startHoney = nil,
 	startTime = os.clock(),
 	antiLag = false,
+	fpsMonitor = false,
+	consoleOpen = false,
+	autoRejoin = false,
+	relaunch = false,
 	origQuality = nil,
 	origShadows = nil,
 	origFogEnd = nil,
@@ -59,14 +72,14 @@ local function getHoney()
 	return nil
 end
 
-local function fmtShort(n)
+local function fmtSplit(n)
 	n = tonumber(n) or 0
 	local abs = math.abs(n)
-	if abs >= 1e12 then return string.format("%.2fT", n / 1e12) end
-	if abs >= 1e9 then return string.format("%.2fB", n / 1e9) end
-	if abs >= 1e6 then return string.format("%.2fM", n / 1e6) end
-	if abs >= 1e3 then return string.format("%.2fK", n / 1e3) end
-	return string.format("%.0f", n)
+	if abs >= 1e12 then return string.format("%.2f", n / 1e12), "T" end
+	if abs >= 1e9 then return string.format("%.2f", n / 1e9), "B" end
+	if abs >= 1e6 then return string.format("%.2f", n / 1e6), "M" end
+	if abs >= 1e3 then return string.format("%.2f", n / 1e3), "K" end
+	return string.format("%.0f", n), ""
 end
 
 local function fmtTime(sec)
@@ -77,6 +90,7 @@ local function fmtTime(sec)
 	return string.format("%02d:%02d:%02d", h, m, s)
 end
 
+-- Capture startHoney lazily so replicating CoreStats doesn't spike session honey
 state.startHoney = getHoney()
 
 local function applyFpsCap(fps)
@@ -112,19 +126,19 @@ local AmuletModal = Window:AddAmuletModal({
 	end,
 })
 
--- Exact 10 Phoros tabs
-local Home = Window:AddTab({ Name = "Home", Icon = "⌂" })
+-- Exact 10 Phoros tabs using the EXACT rbxassetid:// monochrome icons from main (never_atlas_clean.luau)
+local Home = Window:AddTab({ Name = "Home", Icon = "rbxassetid://10723415903" })
 Window:AddCategory("Activities")
-local Farming = Window:AddTab({ Name = "Farming", Icon = "⌘" })
-local Combat = Window:AddTab({ Name = "Combat", Icon = "⚔" })
-local Quests = Window:AddTab({ Name = "Quests", Icon = "☑" })
-local Planters = Window:AddTab({ Name = "Planters", Icon = "⚱" })
-local Toys = Window:AddTab({ Name = "Toys", Icon = "▣" })
-local RBC = Window:AddTab({ Name = "RBC", Icon = "❖" })
+local Farming = Window:AddTab({ Name = "Farming", Icon = "rbxassetid://10723407389" })
+local Combat = Window:AddTab({ Name = "Combat", Icon = "rbxassetid://10734975692" })
+local Quests = Window:AddTab({ Name = "Quests", Icon = "rbxassetid://10709781824" })
+local Planters = Window:AddTab({ Name = "Planters", Icon = "rbxassetid://10747362748" })
+local Toys = Window:AddTab({ Name = "Toys", Icon = "rbxassetid://10747361919" })
+local RBC = Window:AddTab({ Name = "RBC", Icon = "http://www.roblox.com/asset/?id=113324128574355" })
 Window:AddCategory("Tools")
-local Webhook = Window:AddTab({ Name = "Webhook", Icon = "✉" })
-local Config = Window:AddTab({ Name = "Config", Icon = "⚙" })
-local Debug = Window:AddTab({ Name = "Debug", Icon = "▥" })
+local Webhook = Window:AddTab({ Name = "Webhook", Icon = "rbxassetid://10723426722" })
+local Config = Window:AddTab({ Name = "Config", Icon = "rbxassetid://10734950309" })
+local Debug = Window:AddTab({ Name = "Debug", Icon = "rbxassetid://10709782845" })
 
 -- HOME
 local Hero = Home:AddHeroBanner()
@@ -134,7 +148,7 @@ local metaUptime = Hero:AddMeta({ Label = "Uptime", Value = "00:00:00" })
 local metaServer = Hero:AddMeta({ Label = "Server uptime", Value = "00:00:00" })
 Hero:AddAction({
 	Text = "Stop all",
-	Icon = "⏻",
+	Icon = "vector:power",
 	Primary = true,
 	Callback = function()
 		state.running = false
@@ -142,8 +156,8 @@ Hero:AddAction({
 	end,
 })
 Hero:AddAction({
-	Text = "Reset session",
-	Icon = "↺",
+	Text = "Reset session stats",
+	Icon = "vector:refresh",
 	Callback = function()
 		state.startHoney = getHoney()
 		state.startTime = os.clock()
@@ -154,10 +168,17 @@ Hero:AddAction({
 	end,
 })
 
-local HomeCtrl = Home:AddSection({ Title = "Session & Appearance", Side = "Left" })
+local HomeCtrl = Home:AddSection({ Title = "Session controls", Side = "Left" })
 HomeCtrl:AddSwitch({
-	Name = "Status HUD Widget",
+	Name = "Status widget",
 	Callback = function(v) StatusHUD:SetVisible(v) end,
+})
+HomeCtrl:AddSwitch({
+	Name = "FPS monitor",
+	Callback = function(v)
+		state.fpsMonitor = v
+		Window:Notify({ Title = "FPS monitor", Description = v and "Enabled (preview)" or "Disabled" })
+	end,
 })
 HomeCtrl:AddSlider({
 	Name = "Menu Scale",
@@ -170,11 +191,37 @@ HomeCtrl:AddDropdown({
 	Default = "Dark",
 	Callback = function(v) Window:SetTheme(v) end,
 })
+HomeCtrl:AddSwitch({
+	Name = "Console",
+	Callback = function(v)
+		state.consoleOpen = v
+		Window:Notify({ Title = "Console", Description = v and "Preview toggle ON" or "Preview toggle OFF" })
+	end,
+})
+HomeCtrl:AddSwitch({
+	Name = "Auto rejoin",
+	Callback = function(v)
+		state.autoRejoin = v
+	end,
+})
+HomeCtrl:AddSwitch({
+	Name = "Relaunch",
+	ShowChevron = true,
+	Callback = function(v)
+		state.relaunch = v
+	end,
+})
 
 Home:AddDashboardCard({
 	Side = "Right",
 	Callback = function()
 		Window:Notify({ Title = "Phoros × SableUI", Description = "Separate UI preview — main (v1.3.88) untouched." })
+	end,
+})
+Home:AddDiscordCard({
+	Side = "Right",
+	Callback = function()
+		Window:Notify({ Title = "Discord", Description = "Add your invite link to copy automatically." })
 	end,
 })
 Home:AddExitCard({ Side = "Right" })
@@ -261,7 +308,7 @@ local WhSec = Webhook:AddSection({ Title = "Discord Webhook", Side = "Full" })
 WhSec:AddTextBox({ Name = "Webhook URL", Placeholder = "https://discord.com/api/webhooks/..." })
 WhSec:AddButton({ Name = "Send Test", Style = "Secondary", Callback = function() Window:Notify({ Title = "Webhook", Description = "Preview mode — no request sent." }) end })
 
--- CONFIG (with pcall-safe Anti Lag + FPS Cap!)
+-- CONFIG (with pcall-safe Anti Lag restore + FPS Cap)
 local AntiLag = Config:AddFolder({ Title = "Anti Lag & Performance", Side = "Left", DefaultOpen = true })
 AntiLag:AddSwitch({
 	Name = "Anti Lag (pcall-safe)",
@@ -333,9 +380,11 @@ task.spawn(function()
 				end
 				local gained = curHoney - state.startHoney
 				local hph = (gained / elapsed) * 3600
-				statSession:Set(fmtShort(gained), "")
-				statHourly:Set(fmtShort(hph), "")
-				StatusHUD:SetLine("hph", "Hourly", fmtShort(hph) .. "/hr")
+				local sNum, sSuf = fmtSplit(gained)
+				local hNum, hSuf = fmtSplit(hph)
+				statSession:Set(sNum, sSuf)
+				statHourly:Set(hNum, hSuf)
+				StatusHUD:SetLine("hph", "Hourly", hNum .. hSuf .. "/hr")
 			end
 			metaUptime:Set(fmtTime(elapsed))
 			metaServer:Set(fmtTime(workspace.DistributedGameTime))
