@@ -7,14 +7,17 @@
 -- ============================================================================
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
-local HttpService = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
 
--- Load SableUI v2.2 from separate sable-ui-preview branch
+-- Load SableUI v2.2 from separate sable-ui-preview branch (pcall + compile check)
 local SABLE_URL = "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/SableUI.lua"
-local SableUI = loadstring(game:HttpGet(SABLE_URL))()
+local okHttp, sableSrc = pcall(game.HttpGet, game, SABLE_URL)
+assert(okHttp and type(sableSrc) == "string" and #sableSrc > 0, "Failed to fetch SableUI: " .. tostring(sableSrc))
+local sableChunk, compileErr = loadstring(sableSrc)
+assert(sableChunk, "Failed to compile SableUI: " .. tostring(compileErr))
+local SableUI = sableChunk()
+assert(type(SableUI) == "table" and type(SableUI.CreateWindow) == "function", "Invalid SableUI module")
 
 local Window = SableUI.CreateWindow({
 	Title = "Phoros",
@@ -35,18 +38,25 @@ local state = {
 	field = "Pine Tree Forest",
 	pattern = "CornerXSnake",
 	fpsCap = 40,
-	startHoney = 0,
+	startHoney = nil,
 	startTime = os.clock(),
 	antiLag = false,
+	origQuality = nil,
+	origShadows = nil,
+	origFogEnd = nil,
 }
 
 local function getHoney()
 	local ok, val = pcall(function()
 		local cs = LocalPlayer:FindFirstChild("CoreStats")
 		local h = cs and cs:FindFirstChild("Honey")
-		return h and tonumber(h.Value) or 0
+		if h then
+			return tonumber(h.Value)
+		end
+		return nil
 	end)
-	return ok and val or 0
+	if ok then return val end
+	return nil
 end
 
 local function fmtShort(n)
@@ -139,6 +149,8 @@ Hero:AddAction({
 		state.startTime = os.clock()
 		statSession:Set("0", "")
 		statHourly:Set("0", "")
+		metaUptime:Set("00:00:00")
+		StatusHUD:SetLine("hph", "Hourly", "0/hr")
 	end,
 })
 
@@ -256,11 +268,30 @@ AntiLag:AddSwitch({
 	Callback = function(on)
 		state.antiLag = on
 		if on then
-			pcall(function() settings().Rendering.QualityLevel = "Level01" end)
+			if state.origQuality == nil then
+				pcall(function() state.origQuality = settings().Rendering.QualityLevel end)
+			end
+			if state.origShadows == nil then
+				pcall(function() state.origShadows = Lighting.GlobalShadows end)
+			end
+			if state.origFogEnd == nil then
+				pcall(function() state.origFogEnd = Lighting.FogEnd end)
+			end
+			pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
 			pcall(function()
 				Lighting.GlobalShadows = false
 				Lighting.FogEnd = math.huge
 			end)
+		else
+			if state.origQuality ~= nil then
+				pcall(function() settings().Rendering.QualityLevel = state.origQuality end)
+			end
+			if state.origShadows ~= nil then
+				pcall(function() Lighting.GlobalShadows = state.origShadows end)
+			end
+			if state.origFogEnd ~= nil then
+				pcall(function() Lighting.FogEnd = state.origFogEnd end)
+			end
 		end
 	end,
 })
@@ -287,16 +318,25 @@ DbgSec:AddButton({
 	Callback = function() Window:Destroy() end,
 })
 
--- Live stats updater
+-- Live stats updater (stops cleanly on Window:Destroy())
 task.spawn(function()
-	while task.wait(1.0) do
-		local ok = pcall(function()
+	while not Window.Destroyed and Window.ScreenGui and Window.ScreenGui.Parent and task.wait(1.0) do
+		if Window.Destroyed or not Window.ScreenGui or not Window.ScreenGui.Parent then
+			break
+		end
+		pcall(function()
 			local elapsed = math.max(1, os.clock() - state.startTime)
-			local gained = getHoney() - state.startHoney
-			local hph = (gained / elapsed) * 3600
-			statSession:Set(fmtShort(gained), "")
-			statHourly:Set(fmtShort(hph), "")
-			StatusHUD:SetLine("hph", "Hourly", fmtShort(hph) .. "/hr")
+			local curHoney = getHoney()
+			if curHoney ~= nil then
+				if state.startHoney == nil then
+					state.startHoney = curHoney
+				end
+				local gained = curHoney - state.startHoney
+				local hph = (gained / elapsed) * 3600
+				statSession:Set(fmtShort(gained), "")
+				statHourly:Set(fmtShort(hph), "")
+				StatusHUD:SetLine("hph", "Hourly", fmtShort(hph) .. "/hr")
+			end
 			metaUptime:Set(fmtTime(elapsed))
 			metaServer:Set(fmtTime(workspace.DistributedGameTime))
 			local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -304,7 +344,6 @@ task.spawn(function()
 				posLbl:SetText(string.format("Position: %.1f, %.1f, %.1f", hrp.Position.X, hrp.Position.Y, hrp.Position.Z))
 			end
 		end)
-		if not ok then break end
 	end
 end)
 

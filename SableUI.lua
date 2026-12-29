@@ -1723,6 +1723,15 @@ function SableUI.CreateWindow(config)
     Window._OnThemeChanged = OnThemeChanged
 
     local parentGui = GetGuiParent()
+    local envOk, envTbl = pcall(function() return getgenv and getgenv() end)
+    local activeKey = "__SableUIActive_" .. title
+    if envOk and type(envTbl) == "table" then
+        local oldWin = envTbl[activeKey]
+        if type(oldWin) == "table" and type(oldWin.Destroy) == "function" then
+            pcall(function() oldWin:Destroy() end)
+        end
+        envTbl[activeKey] = Window
+    end
     local existing = parentGui:FindFirstChild("SableUI_" .. title)
     if existing then existing:Destroy() end
 
