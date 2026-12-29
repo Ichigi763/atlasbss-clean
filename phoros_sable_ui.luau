@@ -26,7 +26,7 @@ local Window = SableUI.CreateWindow({
 	Title = "Phoros",
 	Version = "v1.3.88",
 	Theme = "Dark",
-	Size = Vector2.new(910, 610),
+	Size = Vector2.new(960, 608),
 	MinSize = Vector2.new(820, 480),
 	SidebarWidth = 192,
 	SearchIcon = "rbxassetid://10734943674", -- exact search icon from main
@@ -217,7 +217,7 @@ local metaUptime = Hero:AddMeta({ Label = "Uptime", Value = "00:00:00" })
 local metaServer = Hero:AddMeta({ Label = "Server uptime", Value = "00:00:00" })
 Hero:AddAction({
 	Text = "Stop all",
-	Icon = "vector:power",
+	Icon = "rbxassetid://10734930466",
 	Primary = true,
 	Callback = function()
 		state.running = false
@@ -226,7 +226,7 @@ Hero:AddAction({
 })
 Hero:AddAction({
 	Text = "Reset session stats",
-	Icon = "vector:refresh",
+	Icon = "rbxassetid://10734940376",
 	Callback = function()
 		state.startHoney = getHoney()
 		state.startTime = os.clock()
@@ -240,7 +240,7 @@ Hero:AddAction({
 local HomeCtrl = Home:AddSection({ Title = "Session controls", Side = "Left" })
 HomeCtrl:AddSwitch({ Name = "Status widget", Callback = function(v) StatusHUD:SetVisible(v) end })
 HomeCtrl:AddSwitch({ Name = "FPS monitor", Callback = function(v) notifyPreview("FPS monitor", v and "ON (preview)" or "OFF") end })
-HomeCtrl:AddSlider({ Name = "Menu Scale", Min = 70, Max = 125, Default = 100, Step = 5, Suffix = "%", Callback = function(v) Window:SetScale(v / 100) end })
+HomeCtrl:AddSlider({ Name = "Menu Scale", Min = 50, Max = 200, Default = 100, Step = 5, Suffix = "%", Callback = function(v) Window:SetScale(v / 100) end })
 HomeCtrl:AddDropdown({ Name = "Theme", Options = { "Dark", "OLED", "Midnight", "Frosted" }, Default = "Dark", Callback = function(v) Window:SetTheme(v) end })
 HomeCtrl:AddSwitch({ Name = "Console", Callback = function(v) notifyPreview("Console", v and "ON (preview)" or "OFF") end })
 HomeCtrl:AddSwitch({ Name = "Auto rejoin" })
