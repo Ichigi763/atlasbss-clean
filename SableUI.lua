@@ -32,28 +32,28 @@ local LocalPlayer = Players.LocalPlayer
 -- ============================================================================
 local Themes = {
     Dark = {
-        ShellTop        = Color3.fromRGB(64, 68, 74),
-        ShellBottom     = Color3.fromRGB(48, 51, 57),
-        ShellBorder     = Color3.fromRGB(162, 168, 178),
-        CanvasBg        = Color3.fromRGB(13, 14, 17),
-        CanvasBorder    = Color3.fromRGB(38, 41, 48),
+        ShellTop        = Color3.fromRGB(70, 74, 81),
+        ShellBottom     = Color3.fromRGB(50, 54, 60),
+        ShellBorder     = Color3.fromRGB(168, 174, 184),
+        CanvasBg        = Color3.fromRGB(14, 15, 18),
+        CanvasBorder    = Color3.fromRGB(36, 39, 46),
         CardBg          = Color3.fromRGB(20, 22, 26),
         CardBgElevated  = Color3.fromRGB(27, 29, 34),
         CardBorder      = Color3.fromRGB(44, 47, 55),
-        InputBg         = Color3.fromRGB(25, 28, 33),
-        InputBorder     = Color3.fromRGB(66, 70, 79),
+        InputBg         = Color3.fromRGB(27, 30, 35),
+        InputBorder     = Color3.fromRGB(68, 72, 82),
         PillBg          = Color3.fromRGB(39, 42, 48),
         PillHover       = Color3.fromRGB(52, 56, 64),
-        PillBorder      = Color3.fromRGB(78, 82, 92),
-        TabActiveTop    = Color3.fromRGB(118, 122, 132),
-        TabActiveBottom = Color3.fromRGB(82, 86, 95),
-        TabActiveBorder = Color3.fromRGB(178, 184, 196),
-        ToggleOff       = Color3.fromRGB(46, 49, 56),
-        ToggleOn        = Color3.fromRGB(236, 238, 242),
-        ToggleKnobOff   = Color3.fromRGB(176, 180, 188),
+        PillBorder      = Color3.fromRGB(76, 80, 90),
+        TabActiveTop    = Color3.fromRGB(116, 121, 131),
+        TabActiveBottom = Color3.fromRGB(84, 88, 97),
+        TabActiveBorder = Color3.fromRGB(168, 174, 186),
+        ToggleOff       = Color3.fromRGB(48, 51, 58),
+        ToggleOn        = Color3.fromRGB(238, 240, 244),
+        ToggleKnobOff   = Color3.fromRGB(182, 186, 194),
         ToggleKnobOn    = Color3.fromRGB(18, 19, 22),
-        SliderTrack     = Color3.fromRGB(52, 55, 62),
-        SliderFill      = Color3.fromRGB(242, 244, 248),
+        SliderTrack     = Color3.fromRGB(54, 57, 65),
+        SliderFill      = Color3.fromRGB(244, 246, 250),
         SliderKnob      = Color3.fromRGB(252, 253, 255),
         PrimaryBtnBg    = Color3.fromRGB(236, 238, 242),
         PrimaryBtnText  = Color3.fromRGB(18, 20, 24),
@@ -257,18 +257,63 @@ local function vCapsule(parent, len, thickness, cx, cy, rot, color, zIndex)
     return f
 end
 
+local function addRightTriangle(root, P, A, B, c0, c1, zIndex, recolorable)
+    local u, v = A - P, B - P
+    local L1, L2 = u.Magnitude, v.Magnitude
+    if L1 < 0.01 or L2 < 0.01 then return end
+    u, v = u / L1, v / L2
+    if Vector2.new(-u.Y, u.X):Dot(v) < 0 then
+        u, v = v, u
+        L1, L2 = L2, L1
+    end
+    local centerPt = P + u * (L1 * 0.5) + v * (L2 * 0.5)
+    local clip = Create("Frame", {
+        Name = "TriClip",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(centerPt.X, centerPt.Y),
+        Size = UDim2.fromOffset(L1, L2),
+        Rotation = math.deg(math.atan2(u.Y, u.X)),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = zIndex,
+        Parent = root,
+    })
+    local h = math.sqrt(L1 * L1 + L2 * L2)
+    local d = Vector2.new(L1 / h, -L2 / h)
+    local n = Vector2.new(-L2 / h, -L1 / h)
+    local depth = (L1 * L2) / h + 2
+    local blade = Create("Frame", {
+        Name = "Blade",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(h + 4, depth),
+        Rotation = math.deg(math.atan2(d.Y, d.X)),
+        Position = UDim2.fromOffset(L1 * 0.5 + n.X * depth * 0.5, L2 * 0.5 + n.Y * depth * 0.5),
+        BackgroundColor3 = c0,
+        BorderSizePixel = 0,
+        ZIndex = zIndex,
+        Parent = clip,
+    })
+    if recolorable then
+        blade:SetAttribute("VFill", true)
+    else
+        Create("UIGradient", { Color = ColorSequence.new(c0, c1), Parent = blade })
+    end
+end
+
 local function vArc(parent, cx, cy, radius, thickness, startDeg, endDeg, color, zIndex)
     local sweep = endDeg - startDeg
-    local segs = math.max(8, math.ceil(math.abs(sweep) / 18))
-    local stepRad = math.rad(sweep) / segs
-    local chord = 2 * radius * math.sin(math.abs(stepRad) / 2)
-    local len = chord + thickness * 0.45
-    for i = 0, segs - 1 do
-        local a = math.rad(startDeg) + stepRad * (i + 0.5)
-        vCapsule(parent, len, thickness,
-            cx + math.cos(a) * radius,
-            cy + math.sin(a) * radius,
-            math.deg(a) + 90, color, zIndex)
+    if math.abs(sweep) < 0.01 then return end
+    local n = math.max(2, math.ceil(math.abs(sweep) / 10))
+    local step = sweep / n
+    local stepRad = math.rad(math.abs(step))
+    local chord = 2 * radius * math.sin(stepRad * 0.5)
+    local len = chord * 1.65 + thickness * 0.65
+    local rMid = radius * math.cos(stepRad * 0.5)
+    for i = 1, n do
+        local mid = startDeg + step * (i - 0.5)
+        local a = math.rad(mid)
+        vCapsule(parent, len, thickness, cx + rMid * math.cos(a), cy + rMid * math.sin(a), mid + 90, color, zIndex)
     end
 end
 
@@ -284,118 +329,134 @@ local function SetVectorColor(root, color, animated)
 end
 
 function VectorKit.DrawStar6(size, color, metallic, zIndex)
+    zIndex = zIndex or 3
+    local R = size * 0.5
+    local r = R * 0.28
+    local baseHalf = r * 0.52
+    local cx, cy = R, R
+    local flat = color or Color3.fromRGB(245, 247, 250)
+    local lightA = metallic and Color3.fromRGB(255, 255, 255) or flat
+    local lightB = metallic and Color3.fromRGB(214, 219, 228) or flat
+    local darkA  = metallic and Color3.fromRGB(132, 138, 150) or flat
+    local darkB  = metallic and Color3.fromRGB(72, 77, 86) or flat
+    local recolor = not metallic
+
     local holder = Create("Frame", {
-        Name = "Star6",
+        Name = "SharpStar6",
         Size = UDim2.fromOffset(size, size),
         BackgroundTransparency = 1,
-        ZIndex = zIndex or 3,
-    })
-    local c = size / 2
-    local R = size / 2
-    local w = math.max(1.5, size * 0.13)
-    local L = math.sqrt(math.max(1, R * R - w * w))
-    local slope = math.deg(math.atan(w / L))
-    local flat = color or Color3.fromRGB(245, 247, 250)
-    local bright = Color3.fromRGB(255, 255, 255)
-    local light  = Color3.fromRGB(233, 237, 242)
-    local mid    = Color3.fromRGB(143, 149, 159)
-    local dark   = Color3.fromRGB(69, 74, 82)
-
-    for i = 0, 5 do
-        local angle = i * 60 - 90
-        local rad = math.rad(angle)
-        local px = c + math.cos(rad) * (R * 0.5)
-        local py = c + math.sin(rad) * (R * 0.5)
-        local rot = angle - slope
-
-        local spike = Create("Frame", {
-            Name = "Spike",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromOffset(px, py),
-            Size = UDim2.fromOffset(L, w),
-            Rotation = rot,
-            BackgroundColor3 = metallic and mid or flat,
-            BorderSizePixel = 0,
-            ZIndex = zIndex or 3,
-            Parent = holder,
-        })
-        if not metallic then
-            spike:SetAttribute("VFill", true)
-        else
-            Create("UIGradient", {
-                Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, dark),
-                    ColorSequenceKeypoint.new(0.55, mid),
-                    ColorSequenceKeypoint.new(1, bright),
-                }),
-                Parent = spike,
-            })
-            local ridge = Create("Frame", {
-                Name = "Facet",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(px, py),
-                Size = UDim2.fromOffset(L * 0.94, math.max(1, w * 0.36)),
-                Rotation = rot,
-                BackgroundColor3 = light,
-                BorderSizePixel = 0,
-                ZIndex = (zIndex or 3) + 1,
-                Parent = holder,
-            })
-            Create("UIGradient", {
-                Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, mid),
-                    ColorSequenceKeypoint.new(0.55, light),
-                    ColorSequenceKeypoint.new(1, bright),
-                }),
-                Parent = ridge,
-            })
-        end
-    end
-
-    local hubSz = size * 0.22
-    local hub = Create("Frame", {
-        Name = "Hub",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(c, c),
-        Size = UDim2.fromOffset(hubSz, hubSz),
-        BackgroundColor3 = metallic and light or flat,
-        BackgroundTransparency = metallic and 0.04 or 0,
         BorderSizePixel = 0,
-        ZIndex = (zIndex or 3) + 2,
+        ZIndex = zIndex,
+    })
+
+    -- Solid center hexagon/disc (guarantees zero hollow center at any DPI)
+    local coreSz = math.max(2, r * 1.15)
+    local core = Create("Frame", {
+        Name = "Core",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(cx, cy),
+        Size = UDim2.fromOffset(coreSz, coreSz),
+        BackgroundColor3 = metallic and Color3.fromRGB(220, 224, 232) or flat,
+        BorderSizePixel = 0,
+        ZIndex = zIndex,
         Parent = holder,
     }, { PillCorner() })
-    if not metallic then hub:SetAttribute("VFill", true) end
+    if recolor then core:SetAttribute("VFill", true) end
+
+    -- Roblox-safe tapered 3D faceted spikes (ZERO ClipsDescendants on rotated frames!)
+    local slices = (size >= 60) and 14 or ((size >= 24) and 9 or 6)
+    local step = R / slices
+    local thick = step + 0.9
+
+    for k = 0, 5 do
+        local th = math.rad(-90 + k * 60)
+        local deg = -90 + k * 60
+        local cs, sn = math.cos(th), math.sin(th)
+        -- perpendicular unit vector (left facet vs right facet)
+        local px, py = -sn, cs
+
+        for s = 0, slices - 1 do
+            local dist = (s + 0.5) * step
+            local t = dist / R
+            local halfW = math.max(0.45, baseHalf * (1 - t))
+            -- left facet (bright)
+            local lCol = metallic and lightA:Lerp(lightB, t) or flat
+            local lf = Create("Frame", {
+                Name = "SL",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(cx + cs * dist - px * (halfW * 0.5), cy + sn * dist - py * (halfW * 0.5)),
+                Size = UDim2.fromOffset(thick, halfW + 0.3),
+                Rotation = deg,
+                BackgroundColor3 = lCol,
+                BorderSizePixel = 0,
+                ZIndex = zIndex + 1,
+                Parent = holder,
+            })
+            if recolor then lf:SetAttribute("VFill", true) end
+            -- right facet (shaded)
+            local dCol = metallic and darkA:Lerp(darkB, t) or flat
+            local rf = Create("Frame", {
+                Name = "SR",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(cx + cs * dist + px * (halfW * 0.5), cy + sn * dist + py * (halfW * 0.5)),
+                Size = UDim2.fromOffset(thick, halfW + 0.3),
+                Rotation = deg,
+                BackgroundColor3 = dCol,
+                BorderSizePixel = 0,
+                ZIndex = zIndex + 1,
+                Parent = holder,
+            })
+            if recolor then rf:SetAttribute("VFill", true) end
+        end
+    end
     return holder
 end
 
 function VectorKit.DrawPowerIcon(size, color, zIndex)
-    local holder = Create("Frame", { Name = "PowerIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
-    local c = size / 2
-    local th = math.max(1.4, size * 0.12)
-    local r = size * 0.32
-    vArc(holder, c, c, r, th, -46, 226, color, zIndex or 4)
-    vCapsule(holder, r * 1.32, th, c, c - r * 0.56, 90, color, zIndex or 4)
+    zIndex = zIndex or 4
+    color = color or Color3.fromRGB(245, 247, 250)
+    local holder = Create("Frame", { Name = "PowerIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex })
+    local thick = math.max(1.5, size * 0.125)
+    local cx, cy = size * 0.5, size * 0.5
+    local ringR = size * 0.5 - thick * 0.5 - 0.5
+    local gapHalf = 36
+    vArc(holder, cx, cy, ringR, thick, -90 + gapHalf, 270 - gapHalf, color, zIndex)
+    local barH = ringR + thick * 0.45
+    local bar = Create("Frame", {
+        Name = "Bar",
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.fromOffset(cx, cy - ringR - thick * 0.45),
+        Size = UDim2.fromOffset(thick, barH),
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        ZIndex = zIndex,
+        Parent = holder,
+    }, { PillCorner() })
+    bar:SetAttribute("VFill", true)
     return holder
 end
 
 function VectorKit.DrawRefreshIcon(size, color, zIndex)
-    local holder = Create("Frame", { Name = "RefreshIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex or 4 })
-    local c = size / 2
-    local th = math.max(1.4, size * 0.115)
-    local r = size * 0.31
-    local aEnd = 248
-    vArc(holder, c, c, r, th, -40, aEnd, color, zIndex or 4)
-    local radEnd = math.rad(aEnd)
-    local tipX = c + math.cos(radEnd) * r
-    local tipY = c + math.sin(radEnd) * r
-    local back = aEnd + 270
+    zIndex = zIndex or 4
+    color = color or Color3.fromRGB(245, 247, 250)
+    local holder = Create("Frame", { Name = "RefreshIcon", Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zIndex })
+    local thick = math.max(1.5, size * 0.12)
+    local cx, cy = size * 0.5, size * 0.5
+    local ringR = size * 0.5 - thick * 0.5 - 0.6
+    local startDeg, endDeg = -20, 260
+    vArc(holder, cx, cy, ringR, thick, startDeg, endDeg, color, zIndex)
+    -- Crisp 2-capsule chevron arrowhead (zero rotated ClipsDescendants!)
+    local a = math.rad(endDeg)
+    local tipX = cx + ringR * math.cos(a)
+    local tipY = cy + ringR * math.sin(a)
+    local back = endDeg + 270
     local barbLen = size * 0.25
     for _, spread in ipairs({ -38, 38 }) do
         local dir = math.rad(back + spread)
-        vCapsule(holder, barbLen, th,
-            tipX + math.cos(dir) * (barbLen * 0.5),
-            tipY + math.sin(dir) * (barbLen * 0.5),
-            back + spread, color, zIndex or 4)
+        vCapsule(holder, barbLen, thick,
+            tipX + math.cos(dir) * (barbLen * 0.45),
+            tipY + math.sin(dir) * (barbLen * 0.45),
+            back + spread, color, zIndex + 1)
     end
     return holder
 end
@@ -652,14 +713,17 @@ local function PopulateButtonContent(btn, iconInput, textStr, fgColor, textSize,
         }, {
             Create("UIListLayout", {
                 FillDirection = Enum.FillDirection.Horizontal,
+                SortOrder = Enum.SortOrder.LayoutOrder,
                 HorizontalAlignment = Enum.HorizontalAlignment.Center,
                 VerticalAlignment = Enum.VerticalAlignment.Center,
                 Padding = UDim.new(0, 6),
             }),
         })
         local ico, isImg = CreateIcon(iconInput, 14, fgColor, (zIndex or 4) + 1)
+        ico.LayoutOrder = 1
         ico.Parent = inner
         local lbl = Create("TextLabel", {
+            LayoutOrder = 2,
             Size = UDim2.new(0, 0, 1, 0),
             AutomaticSize = Enum.AutomaticSize.X,
             BackgroundTransparency = 1,
@@ -1286,7 +1350,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         }, {
             PillCorner(), Padding(0, 11, 0, 13),
             Create("UISizeConstraint", { MaxSize = Vector2.new(210, 28) }),
-            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
         })
         Window._BindTheme(pill, "BackgroundColor3", "PillBg")
         local pStroke = Stroke(Window.Theme.PillBorder, 1, 0.35)
@@ -1305,6 +1369,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         end
 
         local selLbl = Create("TextLabel", {
+            LayoutOrder = 1,
             Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
             BackgroundTransparency = 1, Text = InitDisplay(),
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1314,6 +1379,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         Window._BindTheme(selLbl, "TextColor3", "TextPrimary")
 
         local chev = VectorKit.DrawChevron(11, Window.Theme.TextMuted, "down", zBase + 1)
+        chev.LayoutOrder = 2
         chev.Parent = pill
         Window._OnThemeChanged(function() SetVectorColor(chev, Window.Theme.TextMuted, false) end)
 
@@ -2157,7 +2223,7 @@ function SableUI.CreateWindow(config)
         Name = "Shell",
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Window.Theme.ShellTop,
-        BackgroundTransparency = 0.16,
+        BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = Root,
@@ -2307,7 +2373,7 @@ function SableUI.CreateWindow(config)
         Position = UDim2.fromOffset(10, 4),
         Size = UDim2.new(1, -20, 0, 32),
         BackgroundColor3 = Window.Theme.TabActiveTop,
-        BackgroundTransparency = 0.24,
+        BackgroundTransparency = 0.30,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 1,
@@ -2324,7 +2390,7 @@ function SableUI.CreateWindow(config)
         return ColorSequence.new(t.TabActiveTop, t.TabActiveBottom)
     end)
 
-    local ActivePillStroke = Stroke(Window.Theme.TabActiveBorder, 1, 0.36)
+    local ActivePillStroke = Stroke(Window.Theme.TabActiveBorder, 1, 0.56)
     ActivePillStroke.Parent = ActivePill
     BindTheme(ActivePillStroke, "Color", "TabActiveBorder")
 
@@ -3745,8 +3811,8 @@ function SableUI:AddTab(cfg, pIcon)
             Parent = heroTop,
         })
         for i, r in ipairs({
-            { 0.08, 42, 0.94 }, { 0.24, 18, 0.91 }, { 0.39, 58, 0.95 },
-            { 0.56, 26, 0.91 }, { 0.72, 74, 0.96 }, { 0.88, 16, 0.92 },
+            { 0.08, 42, 0.96 }, { 0.24, 18, 0.94 }, { 0.39, 58, 0.97 },
+            { 0.56, 26, 0.94 }, { 0.72, 74, 0.97 }, { 0.88, 16, 0.95 },
         }) do
             local beam = Create("Frame", {
                 Name = "Ray" .. i,
@@ -3771,10 +3837,10 @@ function SableUI:AddTab(cfg, pIcon)
         end
 
         -- Crisp faceted 6-point metallic star + subtle satellites
-        local starMark = VectorKit.DrawStar6(92, Color3.fromRGB(235, 239, 246), true, 3)
+        local starMark = VectorKit.DrawStar6(100, Color3.fromRGB(235, 239, 246), true, 3)
         starMark.AnchorPoint = Vector2.new(1, 0.5)
-        starMark.Position = UDim2.new(1, -24, 0.5, 2)
-        starMark.Rotation = 10
+        starMark.Position = UDim2.new(1, -18, 0.5, 2)
+        starMark.Rotation = 12
         starMark.Parent = heroTop
 
         local sparkA = VectorKit.DrawStar6(14, Color3.fromRGB(215, 220, 228), false, 3)
@@ -3843,16 +3909,18 @@ function SableUI:AddTab(cfg, pIcon)
             local valLine = Create("Frame", {
                 LayoutOrder = 2, Size = UDim2.new(0, 0, 0, 44), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Parent = box,
-            }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, 3) }) })
+            }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, 3) }) })
 
             local numLbl = Create("TextLabel", {
+                LayoutOrder = 1,
                 Size = UDim2.new(0, 0, 0, 42), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Text = tostring(sCfg.Value or "0"),
-                FontFace = Fonts.Light, TextSize = 38, TextColor3 = Window.Theme.TextPrimary, Parent = valLine,
+                FontFace = Fonts.Regular, TextSize = 38, TextColor3 = Window.Theme.TextPrimary, Parent = valLine,
             })
             Window._BindTheme(numLbl, "TextColor3", "TextPrimary")
 
             local sufLbl = Create("TextLabel", {
+                LayoutOrder = 2,
                 Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundTransparency = 1, Text = tostring(sCfg.Suffix or ""),
                 FontFace = Fonts.Regular, TextSize = 19, TextColor3 = Window.Theme.TextMuted, Parent = valLine,
@@ -3962,7 +4030,7 @@ function SableUI:AddTab(cfg, pIcon)
             Text = "", AutoButtonColor = false, ZIndex = 4, Parent = card,
         }, {
             PillCorner(), Padding(0, 12, 0, 13),
-            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
         })
         Create("TextLabel", {
             LayoutOrder = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
@@ -4003,7 +4071,7 @@ function SableUI:AddTab(cfg, pIcon)
         for _, ringInfo in ipairs({ { 42, 0.84 }, { 64, 0.90 }, { 86, 0.94 } }) do
             local r = Create("Frame", {
                 AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(1, -28, 0.5, 2),
+                Position = UDim2.new(1, -28, 0.5, 0),
                 Size = UDim2.fromOffset(ringInfo[1], ringInfo[1]),
                 BackgroundTransparency = 1,
                 ZIndex = 2,
@@ -4043,7 +4111,7 @@ function SableUI:AddTab(cfg, pIcon)
             Text = "", AutoButtonColor = false, ZIndex = 4, Parent = card,
         }, {
             PillCorner(), Padding(0, 12, 0, 13),
-            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
         })
         Create("TextLabel", {
             LayoutOrder = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
