@@ -328,6 +328,117 @@ local function SetVectorColor(root, color, animated)
     end
 end
 
+-- True hardware-anti-aliased 3D Möbius strip rendered inside a ViewportFrame.
+-- Zero external PNG uploads, zero rotated ClipsDescendants bugs, optional gentle 3D sway.
+function VectorKit.DrawMobius3D(width, height, opts)
+    opts = opts or {}
+    local segs = opts.Segments or 72
+    local ribbonW = opts.RibbonWidth or 0.72
+    local ribbonThick = opts.RibbonThickness or 0.055
+    local tint = opts.Color or Color3.fromRGB(246, 248, 252)
+    local zIndex = opts.ZIndex or 3
+
+    local vf = Create("ViewportFrame", {
+        Name = "Mobius3D",
+        Size = UDim2.fromOffset(width, height),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Ambient = opts.Ambient or Color3.fromRGB(165, 172, 185),
+        LightColor = opts.LightColor or Color3.fromRGB(255, 255, 255),
+        LightDirection = opts.LightDirection or Vector3.new(-0.38, -0.62, -0.82),
+        ZIndex = zIndex,
+    })
+
+    local world = Create("WorldModel", { Name = "World", Parent = vf })
+    local model = Create("Model", { Name = "MobiusModel", Parent = world })
+
+    local function evalCenter(u)
+        return Vector3.new(1.62 * math.cos(u), 0.50 * math.sin(2 * u), 0.44 * math.sin(u))
+    end
+
+    local function evalFrame(u)
+        local c = evalCenter(u)
+        local eps = 0.002
+        local t = (evalCenter(u + eps) - evalCenter(u - eps)).Unit
+        local upRef = Vector3.yAxis
+        local n0 = upRef:Cross(t)
+        if n0.Magnitude < 1e-4 then n0 = Vector3.zAxis:Cross(t) end
+        n0 = n0.Unit
+        local b0 = t:Cross(n0).Unit
+        -- Continuous Möbius half-twist (pi over 2*pi = 0.5 * u)
+        local tw = 0.5 * u + 0.35
+        local wDir = (b0 * math.cos(tw) + n0 * math.sin(tw)).Unit
+        return c, t, wDir
+    end
+
+    local step = (2 * math.pi) / segs
+    for i = 0, segs - 1 do
+        local u0 = i * step
+        local u1 = (i + 1) * step
+        local um = (u0 + u1) * 0.5
+        local p0 = evalCenter(u0)
+        local p1 = evalCenter(u1)
+        local pm, _, wm = evalFrame(um)
+        local dir = (p1 - p0)
+        local segLen = dir.Magnitude
+        if segLen > 1e-4 then
+            local fwd = dir / segLen
+            -- Ensure width vector is perpendicular to segment chord
+            local wOrtho = wm - fwd * wm:Dot(fwd)
+            if wOrtho.Magnitude < 1e-4 then wOrtho = Vector3.yAxis end
+            wOrtho = wOrtho.Unit
+            local right = fwd:Cross(wOrtho).Unit
+            local p = Create("Part", {
+                Name = "M" .. i,
+                Anchored = true,
+                CanCollide = false,
+                CastShadow = false,
+                Material = Enum.Material.SmoothPlastic,
+                Color = tint,
+                Size = Vector3.new(ribbonThick, ribbonW, segLen * 1.24),
+                CFrame = CFrame.fromMatrix(pm, right, wOrtho, -fwd),
+                Parent = model,
+            })
+            if opts.Recolorable then
+                p:SetAttribute("MColor", true)
+            end
+        end
+    end
+
+    local cam = Create("Camera", {
+        FieldOfView = opts.FOV or 34,
+        CFrame = CFrame.lookAt(opts.CamPos or Vector3.new(0, 0.22, 4.9), Vector3.zero),
+        Parent = vf,
+    })
+    vf.CurrentCamera = cam
+
+    local baseRot = CFrame.Angles(
+        math.rad(opts.PitchDeg or 18),
+        math.rad(opts.YawDeg or -12),
+        math.rad(opts.RollDeg or 4)
+    )
+    model.WorldPivot = CFrame.identity
+    model:PivotTo(baseRot)
+
+    if opts.Spin and opts.TrackFn then
+        local t0 = os.clock()
+        local conn
+        conn = RunService.RenderStepped:Connect(function()
+            if not vf or not vf.Parent then
+                if conn then conn:Disconnect() end
+                return
+            end
+            local dt = os.clock() - t0
+            local swayY = math.sin(dt * 0.45) * math.rad(14)
+            local swayX = math.cos(dt * 0.35) * math.rad(6)
+            model:PivotTo(baseRot * CFrame.Angles(swayX, swayY, 0))
+        end)
+        opts.TrackFn(conn)
+    end
+
+    return vf
+end
+
 function VectorKit.DrawStar6(size, color, metallic, zIndex)
     zIndex = zIndex or 3
     local R = size * 0.5
@@ -2223,7 +2334,7 @@ function SableUI.CreateWindow(config)
         Name = "Shell",
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Window.Theme.ShellTop,
-        BackgroundTransparency = 0.14,
+        BackgroundTransparency = 0.05,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = Root,
@@ -2263,19 +2374,29 @@ function SableUI.CreateWindow(config)
     })
 
     if logoIcon then
-        local customLogo, isImg = CreateIcon(logoIcon, 20, Window.Theme.TextPrimary, 3)
-        customLogo.Position = UDim2.fromOffset(16, 16)
+        local customLogo, isImg = CreateIcon(logoIcon, 22, Window.Theme.TextPrimary, 3)
+        customLogo.Position = UDim2.fromOffset(14, 15)
         customLogo.Parent = BrandHeader
         OnThemeChanged(function() SetIconColor(customLogo, isImg, Window.Theme.TextPrimary, false) end)
     else
-        local LogoStar = CreateStarburst(18, Window.Theme.TextPrimary, 0)
-        LogoStar.Position = UDim2.fromOffset(17, 17)
-        LogoStar.Parent = BrandHeader
+        local LogoMob = VectorKit.DrawMobius3D(30, 20, {
+            Segments = 40,
+            RibbonWidth = 0.85,
+            RibbonThickness = 0.08,
+            Color = Window.Theme.TextPrimary,
+            Ambient = Color3.fromRGB(175, 180, 192),
+            CamPos = Vector3.new(0, 0.15, 4.6),
+            FOV = 34,
+            ZIndex = 4,
+        })
+        LogoMob.AnchorPoint = Vector2.new(0, 0.5)
+        LogoMob.Position = UDim2.new(0, 12, 0.5, 0)
+        LogoMob.Parent = BrandHeader
     end
 
     local BrandTitle = Create("TextLabel", {
         Name = "Title",
-        Position = UDim2.fromOffset(44, 0),
+        Position = UDim2.fromOffset(48, 0),
         Size = UDim2.new(1, -54, 1, 0),
         BackgroundTransparency = 1,
         Text = title,
@@ -2622,10 +2743,19 @@ function SableUI.CreateWindow(config)
         mIco.Parent = MobileBtn
         OnThemeChanged(function() SetIconColor(mIco, isImg, Window.Theme.TextPrimary, false) end)
     else
-        local mobStar = CreateStarburst(20, Window.Theme.TextPrimary, 0)
-        mobStar.AnchorPoint = Vector2.new(0.5, 0.5)
-        mobStar.Position = UDim2.fromScale(0.5, 0.5)
-        mobStar.Parent = MobileBtn
+        local mobMob = VectorKit.DrawMobius3D(32, 22, {
+            Segments = 36,
+            RibbonWidth = 0.85,
+            RibbonThickness = 0.08,
+            Color = Window.Theme.TextPrimary,
+            Ambient = Color3.fromRGB(175, 180, 192),
+            CamPos = Vector3.new(0, 0.15, 4.6),
+            FOV = 34,
+            ZIndex = 96,
+        })
+        mobMob.AnchorPoint = Vector2.new(0.5, 0.5)
+        mobMob.Position = UDim2.fromScale(0.5, 0.5)
+        mobMob.Parent = MobileBtn
     end
 
     local mobDragging, mobMoved = false, false
@@ -3836,25 +3966,30 @@ function SableUI:AddTab(cfg, pIcon)
             })
         end
 
-        -- Crisp faceted 6-point metallic star + subtle satellites
-        local starMark = VectorKit.DrawStar6(100, Color3.fromRGB(235, 239, 246), true, 3)
-        starMark.AnchorPoint = Vector2.new(1, 0.5)
-        starMark.Position = UDim2.new(1, -18, 0.5, 2)
-        starMark.Rotation = 12
-        starMark.Parent = heroTop
-
-        local sparkA = VectorKit.DrawStar6(14, Color3.fromRGB(215, 220, 228), false, 3)
-        sparkA.AnchorPoint = Vector2.new(0.5, 0.5)
-        sparkA.Position = UDim2.new(1, -132, 0, 24)
-        sparkA.Parent = heroTop
-
-        local sparkB = VectorKit.DrawStar6(9, Color3.fromRGB(165, 172, 182), false, 3)
-        sparkB.AnchorPoint = Vector2.new(0.5, 0.5)
-        sparkB.Position = UDim2.new(1, -18, 1, -20)
-        sparkB.Parent = heroTop
+        -- Silky 3D white/silver Möbius strip centerpiece (ViewportFrame, zero ClipsDescendants bugs!)
+        local mobiusHero = VectorKit.DrawMobius3D(210, 118, {
+            Segments = 96,
+            RibbonWidth = 0.72,
+            RibbonThickness = 0.048,
+            Color = Color3.fromRGB(246, 248, 252),
+            Ambient = Color3.fromRGB(152, 160, 174),
+            LightColor = Color3.fromRGB(255, 255, 255),
+            LightDirection = Vector3.new(-0.42, -0.68, -0.78),
+            CamPos = Vector3.new(0, 0.18, 4.85),
+            FOV = 33,
+            PitchDeg = 18,
+            YawDeg = -14,
+            RollDeg = 5,
+            Spin = true,
+            TrackFn = Window._Track,
+            ZIndex = 3,
+        })
+        mobiusHero.AnchorPoint = Vector2.new(1, 0.5)
+        mobiusHero.Position = UDim2.new(1, -6, 0.5, 0)
+        mobiusHero.Parent = heroTop
 
         local statsRow = Create("Frame", {
-            Size = UDim2.new(1, -130, 1, 0), BackgroundTransparency = 1, ZIndex = 4, Parent = heroTop,
+            Size = UDim2.new(1, -210, 1, 0), BackgroundTransparency = 1, ZIndex = 4, Parent = heroTop,
         }, {
             Padding(20, 22, 14, 24),
             Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 44) }),
@@ -4067,11 +4202,11 @@ function SableUI:AddTab(cfg, pIcon)
         })
         Stroke(Color3.fromRGB(205, 198, 255), 1, 0.72).Parent = card
 
-        -- Concentric sparkle rings + crisp 6-point stars
-        for _, ringInfo in ipairs({ { 42, 0.84 }, { 64, 0.90 }, { 86, 0.94 } }) do
+        -- Concentric glow rings + luminous white 3D Möbius strip
+        for _, ringInfo in ipairs({ { 54, 0.84 }, { 78, 0.90 }, { 102, 0.95 } }) do
             local r = Create("Frame", {
                 AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(1, -28, 0.5, 0),
+                Position = UDim2.new(1, -32, 0.5, 0),
                 Size = UDim2.fromOffset(ringInfo[1], ringInfo[1]),
                 BackgroundTransparency = 1,
                 ZIndex = 2,
@@ -4079,18 +4214,23 @@ function SableUI:AddTab(cfg, pIcon)
             }, { PillCorner() })
             Stroke(Color3.fromRGB(255, 255, 255), 1, ringInfo[2]).Parent = r
         end
-        local bigS = VectorKit.DrawStar6(42, Color3.fromRGB(255, 255, 255), false, 3)
-        bigS.AnchorPoint = Vector2.new(0.5, 0.5)
-        bigS.Position = UDim2.new(1, -28, 0.5, 0)
-        bigS.Parent = card
-        local smS = VectorKit.DrawStar6(14, Color3.fromRGB(255, 255, 255), false, 3)
-        smS.AnchorPoint = Vector2.new(0.5, 0.5)
-        smS.Position = UDim2.new(1, 2, 0.5, -30)
-        smS.Parent = card
-        local tiS = VectorKit.DrawStar6(9, Color3.fromRGB(235, 232, 255), false, 3)
-        tiS.AnchorPoint = Vector2.new(0.5, 0.5)
-        tiS.Position = UDim2.new(1, -64, 0.5, 22)
-        tiS.Parent = card
+        local mobiusDisc = VectorKit.DrawMobius3D(104, 62, {
+            Segments = 64,
+            RibbonWidth = 0.78,
+            RibbonThickness = 0.06,
+            Color = Color3.fromRGB(255, 255, 255),
+            Ambient = Color3.fromRGB(185, 182, 235),
+            LightColor = Color3.fromRGB(255, 255, 255),
+            LightDirection = Vector3.new(-0.35, -0.65, -0.82),
+            CamPos = Vector3.new(0, 0.16, 4.85),
+            FOV = 34,
+            Spin = true,
+            TrackFn = Window._Track,
+            ZIndex = 3,
+        })
+        mobiusDisc.AnchorPoint = Vector2.new(0.5, 0.5)
+        mobiusDisc.Position = UDim2.new(1, -32, 0.5, 0)
+        mobiusDisc.Parent = card
 
         Create("TextLabel", {
             Size = UDim2.new(0.68, 0, 0, 20), BackgroundTransparency = 1,
@@ -4147,17 +4287,19 @@ function SableUI:AddTab(cfg, pIcon)
         Window._OnThemeChanged(function() SetVectorColor(pwr, Window.Theme.TextSecondary, false) end)
 
         local titleLbl = Create("TextLabel", {
-            Position = UDim2.fromOffset(32, 3), Size = UDim2.new(0.62, 0, 0, 18),
+            Position = UDim2.fromOffset(32, 3), Size = UDim2.new(1, -104, 0, 18),
             BackgroundTransparency = 1, Text = eCfg.Title or ("Exit " .. Window.Title),
             FontFace = Fonts.SemiBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             TextColor3 = Window.Theme.TextPrimary, Parent = card,
         })
         Window._BindTheme(titleLbl, "TextColor3", "TextPrimary")
 
         local descLbl = Create("TextLabel", {
-            Position = UDim2.fromOffset(32, 21), Size = UDim2.new(0.64, 0, 0, 16),
+            Position = UDim2.fromOffset(32, 21), Size = UDim2.new(1, -104, 0, 16),
             BackgroundTransparency = 1, Text = eCfg.Description or "Unloads the menu from the game",
             FontFace = Fonts.Regular, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             TextColor3 = Window.Theme.TextMuted, Parent = card,
         })
         Window._BindTheme(descLbl, "TextColor3", "TextMuted")
