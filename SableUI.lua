@@ -1,0 +1,3818 @@
+--[[
+    SableUI v2.2 — Apple / iOS Frosted Dark Glass UI Library for Roblox (Luau)
+    Audited, zero-compromise drop-in library for Bee Swarm Simulator & general Roblox scripts.
+
+    Supported API:
+      Window  : CreateWindow(cfg), AddCategory(name), AddTab(cfg | name, icon), SelectTab(tabOrName),
+                SetVisible(bool), ToggleSidebar(), SetScale(float), SetTheme(name),
+                SetToggleKey(keyCode), SetMobileButton(bool), Notify(cfg),
+                CreateStatusWidget(cfg), AddModal(cfg), AddBeeModal(cfg),
+                AddAmuletModal(cfg), Unload() / Cleanup() / Destroy()
+      Tab     : AddHeroBanner(), AddDashboardCard(cfg), AddExitCard(cfg),
+                AddSection(cfg | title), AddFolder(cfg | title, defaultOpen)
+      Section : AddSwitch / AddToggle (with SubMenu container), AddButton, AddSlider,
+                AddDropdown (single + multi + search + auto-flip + :Refresh()),
+                AddTextBox / AddInput, AddLabel (:SetText(), :SetColor()),
+                AddHorizontalAlignment / AddRow (Button, TextBox, Label, Switch, Dropdown, Slider),
+                AddKeybind, AddFolder / AddSection (nested), AddDivider, :SetOpen(bool), :GetOpen()
+      Modal   : :Open(), :Close(), :SetTitle(), :GetText(), :SetText(), plus full widget builders
+      Icons   : Accepts "rbxassetid://...", numeric asset ID, or Unicode glyph everywhere.
+]]
+
+local Players          = game:GetService("Players")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
+local CoreGui          = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================================
+-- THEME PRESETS
+-- ============================================================================
+local Themes = {
+    Dark = {
+        ShellTop        = Color3.fromRGB(58, 61, 67),
+        ShellBottom     = Color3.fromRGB(40, 42, 47),
+        ShellBorder     = Color3.fromRGB(108, 112, 122),
+        CanvasBg        = Color3.fromRGB(10, 11, 13),
+        CanvasBorder    = Color3.fromRGB(28, 30, 35),
+        CardBg          = Color3.fromRGB(17, 18, 21),
+        CardBgElevated  = Color3.fromRGB(23, 24, 28),
+        CardBorder      = Color3.fromRGB(36, 38, 44),
+        InputBg         = Color3.fromRGB(20, 21, 25),
+        InputBorder     = Color3.fromRGB(54, 57, 64),
+        PillBg          = Color3.fromRGB(38, 40, 46),
+        PillHover       = Color3.fromRGB(51, 54, 62),
+        PillBorder      = Color3.fromRGB(62, 65, 74),
+        TabActiveTop    = Color3.fromRGB(112, 116, 124),
+        TabActiveBottom = Color3.fromRGB(78, 81, 88),
+        TabActiveBorder = Color3.fromRGB(150, 154, 164),
+        ToggleOff       = Color3.fromRGB(44, 46, 52),
+        ToggleOn        = Color3.fromRGB(234, 236, 241),
+        ToggleKnobOff   = Color3.fromRGB(186, 190, 198),
+        ToggleKnobOn    = Color3.fromRGB(18, 19, 22),
+        SliderTrack     = Color3.fromRGB(49, 51, 58),
+        SliderFill      = Color3.fromRGB(234, 236, 241),
+        SliderKnob      = Color3.fromRGB(246, 247, 250),
+        PrimaryBtnBg    = Color3.fromRGB(236, 238, 242),
+        PrimaryBtnText  = Color3.fromRGB(16, 17, 20),
+        DangerBg        = Color3.fromRGB(190, 56, 68),
+        Accent          = Color3.fromRGB(186, 76, 162),
+        TextPrimary     = Color3.fromRGB(244, 245, 248),
+        TextSecondary   = Color3.fromRGB(196, 200, 208),
+        TextMuted       = Color3.fromRGB(134, 138, 148),
+        Divider         = Color3.fromRGB(34, 36, 42),
+    },
+    OLED = {
+        ShellTop        = Color3.fromRGB(26, 28, 32),
+        ShellBottom     = Color3.fromRGB(14, 15, 18),
+        ShellBorder     = Color3.fromRGB(64, 67, 74),
+        CanvasBg        = Color3.fromRGB(3, 3, 4),
+        CanvasBorder    = Color3.fromRGB(24, 25, 29),
+        CardBg          = Color3.fromRGB(9, 9, 11),
+        CardBgElevated  = Color3.fromRGB(16, 17, 20),
+        CardBorder      = Color3.fromRGB(30, 32, 37),
+        InputBg         = Color3.fromRGB(12, 13, 15),
+        InputBorder     = Color3.fromRGB(44, 46, 52),
+        PillBg          = Color3.fromRGB(24, 25, 30),
+        PillHover       = Color3.fromRGB(35, 37, 44),
+        PillBorder      = Color3.fromRGB(48, 51, 58),
+        TabActiveTop    = Color3.fromRGB(72, 75, 84),
+        TabActiveBottom = Color3.fromRGB(46, 48, 54),
+        TabActiveBorder = Color3.fromRGB(108, 112, 122),
+        ToggleOff       = Color3.fromRGB(31, 33, 38),
+        ToggleOn        = Color3.fromRGB(240, 242, 246),
+        ToggleKnobOff   = Color3.fromRGB(165, 168, 176),
+        ToggleKnobOn    = Color3.fromRGB(10, 11, 13),
+        SliderTrack     = Color3.fromRGB(34, 36, 42),
+        SliderFill      = Color3.fromRGB(240, 242, 246),
+        SliderKnob      = Color3.fromRGB(250, 251, 253),
+        PrimaryBtnBg    = Color3.fromRGB(240, 242, 246),
+        PrimaryBtnText  = Color3.fromRGB(10, 10, 12),
+        DangerBg        = Color3.fromRGB(190, 56, 68),
+        Accent          = Color3.fromRGB(186, 76, 162),
+        TextPrimary     = Color3.fromRGB(248, 249, 252),
+        TextSecondary   = Color3.fromRGB(186, 190, 198),
+        TextMuted       = Color3.fromRGB(120, 124, 134),
+        Divider         = Color3.fromRGB(26, 28, 33),
+    },
+    Midnight = {
+        ShellTop        = Color3.fromRGB(38, 45, 62),
+        ShellBottom     = Color3.fromRGB(23, 28, 40),
+        ShellBorder     = Color3.fromRGB(88, 104, 138),
+        CanvasBg        = Color3.fromRGB(8, 11, 18),
+        CanvasBorder    = Color3.fromRGB(28, 34, 48),
+        CardBg          = Color3.fromRGB(14, 18, 28),
+        CardBgElevated  = Color3.fromRGB(20, 26, 40),
+        CardBorder      = Color3.fromRGB(34, 42, 62),
+        InputBg         = Color3.fromRGB(16, 21, 33),
+        InputBorder     = Color3.fromRGB(52, 64, 88),
+        PillBg          = Color3.fromRGB(28, 34, 50),
+        PillHover       = Color3.fromRGB(39, 48, 70),
+        PillBorder      = Color3.fromRGB(54, 65, 92),
+        TabActiveTop    = Color3.fromRGB(82, 98, 132),
+        TabActiveBottom = Color3.fromRGB(54, 66, 94),
+        TabActiveBorder = Color3.fromRGB(122, 142, 184),
+        ToggleOff       = Color3.fromRGB(35, 42, 59),
+        ToggleOn        = Color3.fromRGB(110, 168, 255),
+        ToggleKnobOff   = Color3.fromRGB(172, 182, 200),
+        ToggleKnobOn    = Color3.fromRGB(250, 252, 255),
+        SliderTrack     = Color3.fromRGB(38, 46, 66),
+        SliderFill      = Color3.fromRGB(110, 168, 255),
+        SliderKnob      = Color3.fromRGB(244, 247, 255),
+        PrimaryBtnBg    = Color3.fromRGB(232, 238, 252),
+        PrimaryBtnText  = Color3.fromRGB(13, 17, 27),
+        DangerBg        = Color3.fromRGB(200, 62, 76),
+        Accent          = Color3.fromRGB(110, 168, 255),
+        TextPrimary     = Color3.fromRGB(240, 244, 252),
+        TextSecondary   = Color3.fromRGB(184, 194, 214),
+        TextMuted       = Color3.fromRGB(124, 136, 160),
+        Divider         = Color3.fromRGB(30, 36, 52),
+    },
+    Frosted = {
+        ShellTop        = Color3.fromRGB(76, 80, 88),
+        ShellBottom     = Color3.fromRGB(54, 57, 64),
+        ShellBorder     = Color3.fromRGB(136, 140, 150),
+        CanvasBg        = Color3.fromRGB(18, 19, 23),
+        CanvasBorder    = Color3.fromRGB(44, 46, 52),
+        CardBg          = Color3.fromRGB(25, 27, 32),
+        CardBgElevated  = Color3.fromRGB(33, 36, 43),
+        CardBorder      = Color3.fromRGB(50, 53, 62),
+        InputBg         = Color3.fromRGB(30, 32, 38),
+        InputBorder     = Color3.fromRGB(74, 78, 88),
+        PillBg          = Color3.fromRGB(45, 48, 56),
+        PillHover       = Color3.fromRGB(59, 63, 74),
+        PillBorder      = Color3.fromRGB(76, 80, 92),
+        TabActiveTop    = Color3.fromRGB(128, 132, 142),
+        TabActiveBottom = Color3.fromRGB(94, 98, 108),
+        TabActiveBorder = Color3.fromRGB(168, 172, 182),
+        ToggleOff       = Color3.fromRGB(54, 57, 65),
+        ToggleOn        = Color3.fromRGB(242, 244, 248),
+        ToggleKnobOff   = Color3.fromRGB(198, 202, 210),
+        ToggleKnobOn    = Color3.fromRGB(24, 26, 30),
+        SliderTrack     = Color3.fromRGB(58, 61, 69),
+        SliderFill      = Color3.fromRGB(242, 244, 248),
+        SliderKnob      = Color3.fromRGB(250, 251, 253),
+        PrimaryBtnBg    = Color3.fromRGB(242, 244, 248),
+        PrimaryBtnText  = Color3.fromRGB(20, 21, 24),
+        DangerBg        = Color3.fromRGB(200, 62, 76),
+        Accent          = Color3.fromRGB(196, 94, 172),
+        TextPrimary     = Color3.fromRGB(248, 249, 252),
+        TextSecondary   = Color3.fromRGB(205, 208, 216),
+        TextMuted       = Color3.fromRGB(148, 152, 162),
+        Divider         = Color3.fromRGB(44, 47, 54),
+    },
+}
+
+-- ============================================================================
+-- UTILITIES & UNIVERSAL ICON RESOLVER
+-- ============================================================================
+local Fonts = {
+    Regular  = Font.fromEnum(Enum.Font.Gotham),
+    Medium   = Font.fromEnum(Enum.Font.GothamMedium),
+    SemiBold = Font.fromEnum(Enum.Font.GothamBold),
+    Bold     = Font.fromEnum(Enum.Font.GothamBlack),
+}
+
+local function BoolOpt(val, defaultVal)
+    if val == nil then
+        return defaultVal == true
+    end
+    return val == true
+end
+
+local function Create(className, props, children)
+    local inst = Instance.new(className)
+    for k, v in pairs(props or {}) do
+        inst[k] = v
+    end
+    if children then
+        for _, child in ipairs(children) do
+            child.Parent = inst
+        end
+    end
+    return inst
+end
+
+local function Corner(radius)
+    return Create("UICorner", { CornerRadius = UDim.new(0, radius or 10) })
+end
+
+local function PillCorner()
+    return Create("UICorner", { CornerRadius = UDim.new(1, 0) })
+end
+
+local function Stroke(color, thickness, transparency)
+    return Create("UIStroke", {
+        Color = color,
+        Thickness = thickness or 1,
+        Transparency = transparency or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    })
+end
+
+local function Padding(top, right, bottom, left)
+    return Create("UIPadding", {
+        PaddingTop    = UDim.new(0, top or 0),
+        PaddingRight  = UDim.new(0, right or top or 0),
+        PaddingBottom = UDim.new(0, bottom or top or 0),
+        PaddingLeft   = UDim.new(0, left or right or top or 0),
+    })
+end
+
+local function Tween(obj, duration, props, style, dir)
+    local info = TweenInfo.new(
+        duration or 0.22,
+        style or Enum.EasingStyle.Quint,
+        dir or Enum.EasingDirection.Out
+    )
+    local t = TweenService:Create(obj, info, props)
+    t:Play()
+    return t
+end
+
+-- Universal icon creator: accepts "rbxassetid://...", numeric asset ID, or Unicode glyph
+local function CreateIcon(iconInput, sizePx, color, zIndex)
+    sizePx = sizePx or 16
+    local isImage = false
+    local assetStr = nil
+
+    if type(iconInput) == "number" then
+        isImage = true
+        assetStr = "rbxassetid://" .. tostring(iconInput)
+    elseif type(iconInput) == "string" then
+        if string.find(iconInput, "rbxassetid://", 1, true)
+            or string.find(iconInput, "http://", 1, true)
+            or string.find(iconInput, "https://", 1, true)
+            or string.match(iconInput, "^%d+$") then
+            isImage = true
+            assetStr = string.match(iconInput, "^%d+$") and ("rbxassetid://" .. iconInput) or iconInput
+        end
+    end
+
+    if isImage then
+        return Create("ImageLabel", {
+            Name = "Icon",
+            Size = UDim2.fromOffset(sizePx, sizePx),
+            BackgroundTransparency = 1,
+            Image = assetStr,
+            ImageColor3 = color or Color3.fromRGB(220, 224, 232),
+            ScaleType = Enum.ScaleType.Fit,
+            ZIndex = zIndex or 3,
+        }), true
+    end
+
+    return Create("TextLabel", {
+        Name = "Icon",
+        Size = UDim2.fromOffset(sizePx, sizePx),
+        BackgroundTransparency = 1,
+        Text = tostring(iconInput or "○"),
+        FontFace = Fonts.Medium,
+        TextSize = math.max(sizePx - 2, 12),
+        TextColor3 = color or Color3.fromRGB(220, 224, 232),
+        ZIndex = zIndex or 3,
+    }), false
+end
+
+local function SetIconColor(iconObj, isImage, color, animated)
+    local prop = isImage and "ImageColor3" or "TextColor3"
+    if animated then
+        Tween(iconObj, 0.16, { [prop] = color })
+    else
+        iconObj[prop] = color
+    end
+end
+
+local function CreateStarburst(size, color, transparency)
+    local holder = Create("Frame", {
+        Name = "Starburst",
+        Size = UDim2.fromOffset(size, size),
+        BackgroundTransparency = 1,
+    })
+    for _, deg in ipairs({ 0, 52, 104, 156 }) do
+        Create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.new(0.22, 0, 1, 0),
+            Rotation = deg,
+            BackgroundColor3 = color or Color3.fromRGB(245, 246, 248),
+            BackgroundTransparency = transparency or 0,
+            BorderSizePixel = 0,
+            Parent = holder,
+        }, { PillCorner() })
+    end
+    return holder
+end
+
+local function GetGuiParent()
+    local ok, hui = pcall(function()
+        return gethui and gethui()
+    end)
+    if ok and hui then return hui end
+    local okCore = pcall(function() return CoreGui.Name end)
+    if okCore then return CoreGui end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+-- Helper to build a pill button that supports both custom rbxassetid:// icons and text
+local function PopulateButtonContent(btn, iconInput, textStr, fgColor, textSize, zIndex)
+    if iconInput and iconInput ~= "" then
+        btn.Text = ""
+        local inner = Create("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            ZIndex = zIndex or 4,
+            Parent = btn,
+        }, {
+            Create("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Center,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 6),
+            }),
+        })
+        local ico, isImg = CreateIcon(iconInput, 14, fgColor, (zIndex or 4) + 1)
+        ico.Parent = inner
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(0, 0, 1, 0),
+            AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundTransparency = 1,
+            Text = tostring(textStr or ""),
+            FontFace = Fonts.SemiBold,
+            TextSize = textSize or 12,
+            TextColor3 = fgColor,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            ZIndex = (zIndex or 4) + 1,
+            Parent = inner,
+        })
+        return lbl, ico, isImg
+    else
+        btn.Text = tostring(textStr or "")
+        btn.FontFace = Fonts.SemiBold
+        btn.TextSize = textSize or 12
+        btn.TextColor3 = fgColor
+        btn.TextTruncate = Enum.TextTruncate.AtEnd
+        return btn, nil, false
+    end
+end
+
+-- ============================================================================
+-- DEFAULT BSS DATA FOR MODALS (Bees & Amulets)
+-- ============================================================================
+local DefaultBSSBees = {
+    { Name = "Basic Bee",      Color = "Colorless", Rarity = "Common" },
+    { Name = "Bomber Bee",     Color = "Colorless", Rarity = "Rare" },
+    { Name = "Brave Bee",      Color = "Colorless", Rarity = "Rare" },
+    { Name = "Bumble Bee",     Color = "Blue",      Rarity = "Rare" },
+    { Name = "Cool Bee",       Color = "Blue",      Rarity = "Rare" },
+    { Name = "Hasty Bee",      Color = "Colorless", Rarity = "Rare" },
+    { Name = "Looker Bee",     Color = "Colorless", Rarity = "Rare" },
+    { Name = "Rad Bee",        Color = "Red",       Rarity = "Rare" },
+    { Name = "Rascal Bee",     Color = "Red",       Rarity = "Rare" },
+    { Name = "Stubborn Bee",   Color = "Colorless", Rarity = "Rare" },
+    { Name = "Bubble Bee",     Color = "Blue",      Rarity = "Epic" },
+    { Name = "Bucko Bee",      Color = "Blue",      Rarity = "Epic" },
+    { Name = "Commander Bee",  Color = "Colorless", Rarity = "Epic" },
+    { Name = "Demo Bee",       Color = "Colorless", Rarity = "Epic" },
+    { Name = "Exhausted Bee",  Color = "Colorless", Rarity = "Epic" },
+    { Name = "Fire Bee",       Color = "Red",       Rarity = "Epic" },
+    { Name = "Frosty Bee",     Color = "Blue",      Rarity = "Epic" },
+    { Name = "Honey Bee",      Color = "Colorless", Rarity = "Epic" },
+    { Name = "Rage Bee",       Color = "Red",       Rarity = "Epic" },
+    { Name = "Riley Bee",      Color = "Red",       Rarity = "Epic" },
+    { Name = "Shocked Bee",    Color = "Colorless", Rarity = "Epic" },
+    { Name = "Baby Bee",       Color = "Colorless", Rarity = "Legendary" },
+    { Name = "Carpenter Bee",  Color = "Colorless", Rarity = "Legendary" },
+    { Name = "Demon Bee",      Color = "Red",       Rarity = "Legendary" },
+    { Name = "Diamond Bee",    Color = "Blue",      Rarity = "Legendary" },
+    { Name = "Lion Bee",       Color = "Colorless", Rarity = "Legendary" },
+    { Name = "Music Bee",      Color = "Colorless", Rarity = "Legendary" },
+    { Name = "Ninja Bee",      Color = "Blue",      Rarity = "Legendary" },
+    { Name = "Shy Bee",        Color = "Red",       Rarity = "Legendary" },
+    { Name = "Buoyant Bee",    Color = "Blue",      Rarity = "Mythic" },
+    { Name = "Fuzzy Bee",      Color = "Colorless", Rarity = "Mythic" },
+    { Name = "Precise Bee",    Color = "Red",       Rarity = "Mythic" },
+    { Name = "Spicy Bee",      Color = "Red",       Rarity = "Mythic" },
+    { Name = "Tadpole Bee",    Color = "Blue",      Rarity = "Mythic" },
+    { Name = "Vector Bee",     Color = "Colorless", Rarity = "Mythic" },
+    { Name = "Bear Bee",       Color = "Colorless", Rarity = "Event" },
+    { Name = "Cobalt Bee",     Color = "Blue",      Rarity = "Event" },
+    { Name = "Crimson Bee",    Color = "Red",       Rarity = "Event" },
+    { Name = "Digital Bee",    Color = "Colorless", Rarity = "Event" },
+    { Name = "Festive Bee",    Color = "Red",       Rarity = "Event" },
+    { Name = "Gummy Bee",      Color = "Colorless", Rarity = "Event" },
+    { Name = "Photon Bee",     Color = "Colorless", Rarity = "Event" },
+    { Name = "Puppy Bee",      Color = "Colorless", Rarity = "Event" },
+    { Name = "Tabby Bee",      Color = "Colorless", Rarity = "Event" },
+    { Name = "Vicious Bee",    Color = "Blue",      Rarity = "Event" },
+    { Name = "Windy Bee",      Color = "Colorless", Rarity = "Event" },
+}
+
+-- ============================================================================
+-- SABLE UI CORE
+-- ============================================================================
+local SableUI = {}
+SableUI.__index = SableUI
+SableUI.Themes = Themes
+
+-- Shared widget factory: attaches full widget suite to any section, nested folder,
+-- switch SubMenu, or modal body without duplicating code.
+local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders, zBase)
+    zBase = zBase or 3
+    parentFolders = parentFolders or {}
+    containerApi._ItemOrder = containerApi._ItemOrder or 0
+
+    local function NextOrder()
+        containerApi._ItemOrder += 1
+        return containerApi._ItemOrder
+    end
+
+    local function RegisterSearch(labelText, element)
+        if not tab then return end
+        table.insert(Window.SearchIndex, {
+            Tab = tab,
+            Label = tostring(labelText or ""),
+            Element = element,
+            Folders = parentFolders,
+        })
+    end
+
+    -- Shared dropdown popup helper (used by both section:AddDropdown and rowApi:AddDropdown)
+    local function BuildDropdownCore(pill, selLbl, chev, cfg, getOptions, setOptions, multi, multiSet, getSelected, setSelected, callbacks)
+        local searchable = BoolOpt(cfg.Searchable, #getOptions() >= 5)
+        local menu, isOpen = nil, false
+        local menuConns = {}
+
+        local function ClearMenuConns()
+            for _, c in ipairs(menuConns) do
+                pcall(function() c:Disconnect() end)
+            end
+            table.clear(menuConns)
+        end
+
+        local function CloseMenu()
+            ClearMenuConns()
+            if not isOpen then return end
+            isOpen = false
+            Tween(chev, 0.16, { Rotation = 0 })
+            if menu then
+                local old = menu
+                menu = nil
+                local t = Tween(old, 0.14, { Size = UDim2.fromOffset(old.Size.X.Offset, 0) })
+                t.Completed:Once(function() if old then old:Destroy() end end)
+            end
+        end
+
+        local function FireCallbacks()
+            local opts = getOptions()
+            local val
+            if multi then
+                val = {}
+                for _, opt in ipairs(opts) do
+                    if multiSet[opt] then table.insert(val, opt) end
+                end
+            else
+                val = getSelected()
+            end
+            for _, cb in ipairs(callbacks) do task.spawn(cb, val, multiSet) end
+        end
+
+        local function GetDisplayText()
+            if not multi then return tostring(getSelected() or "None") end
+            local list = {}
+            for _, opt in ipairs(getOptions()) do
+                if multiSet[opt] then table.insert(list, tostring(opt)) end
+            end
+            if #list == 0 then return "None" end
+            if #list <= 2 then return table.concat(list, ", ") end
+            return tostring(#list) .. " selected"
+        end
+
+        local function OpenMenu()
+            Window:CloseDropdowns()
+            isOpen = true
+            Window.DropdownCatcher.Visible = true
+            Tween(chev, 0.16, { Rotation = 180 })
+
+            local opts     = getOptions()
+            searchable     = BoolOpt(cfg.Searchable, #opts >= 5)
+            local shellPos = Window.Shell.AbsolutePosition
+            local shellSz  = Window.Shell.AbsoluteSize
+            local pillPos  = pill.AbsolutePosition
+            local pillSize = pill.AbsoluteSize
+            local scale    = math.max(Window.ScaleValue, 0.5)
+
+            local shellW   = shellSz.X / scale
+            local shellH   = shellSz.Y / scale
+            local relX     = (pillPos.X - shellPos.X) / scale
+            local relY     = (pillPos.Y - shellPos.Y) / scale
+            local pW       = pillSize.X / scale
+            local pH       = pillSize.Y / scale
+
+            local menuW    = math.max(pW, 172)
+            local searchH  = searchable and 34 or 0
+            local desiredH = math.min(math.max(#opts, 1) * 30 + 12 + searchH, 214)
+
+            local spaceBelow = shellH - (relY + pH + 6) - 8
+            local spaceAbove = relY - 6 - 8
+            local openUp     = (spaceBelow < desiredH) and (spaceAbove > spaceBelow)
+            local targetH    = math.min(desiredH, math.max(openUp and spaceAbove or spaceBelow, 76))
+            local menuX      = math.clamp(relX + pW - menuW, 8, math.max(8, shellW - menuW - 8))
+            local menuY      = openUp and (relY - 6) or (relY + pH + 6)
+
+            menu = Create("Frame", {
+                Name = "DropdownMenu",
+                AnchorPoint = Vector2.new(0, openUp and 1 or 0),
+                Position = UDim2.fromOffset(menuX, menuY),
+                Size = UDim2.fromOffset(menuW, 0),
+                BackgroundColor3 = Window.Theme.CardBgElevated,
+                ClipsDescendants = true,
+                Active = true,
+                ZIndex = 96,
+                Parent = Window.OverlayLayer,
+            }, { Corner(13), Stroke(Window.Theme.PillBorder, 1, 0.25), Padding(6, 6, 6, 6) })
+
+            local optRows = {}
+            if searchable then
+                local sWrap = Create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = Window.Theme.InputBg,
+                    ClipsDescendants = true, ZIndex = 97, Parent = menu,
+                }, { PillCorner(), Padding(0, 10, 0, 10) })
+                local sInput = Create("TextBox", {
+                    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                    Text = "", PlaceholderText = "Search...",
+                    PlaceholderColor3 = Window.Theme.TextMuted, TextColor3 = Window.Theme.TextPrimary,
+                    FontFace = Fonts.Medium, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+                    ClipsDescendants = true, ClearTextOnFocus = false, ZIndex = 98, Parent = sWrap,
+                })
+                table.insert(menuConns, sInput:GetPropertyChangedSignal("Text"):Connect(function()
+                    local q = string.lower(sInput.Text)
+                    for _, entry in ipairs(optRows) do
+                        entry.Btn.Visible = (q == "") or (string.find(string.lower(tostring(entry.Opt)), q, 1, true) ~= nil)
+                    end
+                end))
+            end
+
+            local scroll = Create("ScrollingFrame", {
+                Position = UDim2.fromOffset(0, searchH), Size = UDim2.new(1, 0, 1, -searchH),
+                BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
+                AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+                ZIndex = 97, Parent = menu,
+            }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }) })
+
+            for _, opt in ipairs(opts) do
+                local isSel = multi and (multiSet[opt] == true) or (opt == getSelected())
+                local optBtn = Create("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = Window.Theme.PillHover,
+                    BackgroundTransparency = isSel and 0 or 1, Text = "", AutoButtonColor = false,
+                    ZIndex = 98, Parent = scroll,
+                }, { Corner(8) })
+
+                local oLbl = Create("TextLabel", {
+                    Position = UDim2.fromOffset(9, 0), Size = UDim2.new(1, -26, 1, 0),
+                    BackgroundTransparency = 1, Text = tostring(opt),
+                    FontFace = isSel and Fonts.SemiBold or Fonts.Medium, TextSize = 12,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextColor3 = isSel and Window.Theme.TextPrimary or Window.Theme.TextSecondary,
+                    ZIndex = 99, Parent = optBtn,
+                })
+
+                local chk = Create("TextLabel", {
+                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+                    Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1, Text = "✓",
+                    FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Window.Theme.TextPrimary,
+                    Visible = isSel, ZIndex = 99, Parent = optBtn,
+                })
+
+                table.insert(menuConns, optBtn.MouseEnter:Connect(function()
+                    Tween(optBtn, 0.1, { BackgroundTransparency = 0 })
+                end))
+                table.insert(menuConns, optBtn.MouseLeave:Connect(function()
+                    local keep = multi and (multiSet[opt] == true) or (opt == getSelected())
+                    if not keep then Tween(optBtn, 0.1, { BackgroundTransparency = 1 }) end
+                end))
+                table.insert(menuConns, optBtn.MouseButton1Click:Connect(function()
+                    if multi then
+                        multiSet[opt] = not multiSet[opt] or nil
+                        local on = multiSet[opt] == true
+                        optBtn.BackgroundTransparency = on and 0 or 1
+                        oLbl.TextColor3 = on and Window.Theme.TextPrimary or Window.Theme.TextSecondary
+                        chk.Visible = on
+                        selLbl.Text = GetDisplayText()
+                        FireCallbacks()
+                    else
+                        setSelected(opt)
+                        selLbl.Text = GetDisplayText()
+                        Window:CloseDropdowns()
+                        FireCallbacks()
+                    end
+                end))
+
+                table.insert(optRows, { Opt = opt, Btn = optBtn })
+            end
+
+            Tween(menu, 0.22, { Size = UDim2.fromOffset(menuW, targetH) })
+            table.insert(Window.OpenDropdowns, CloseMenu)
+        end
+
+        Window._Track(pill.MouseButton1Click:Connect(function()
+            if isOpen then Window:CloseDropdowns() else OpenMenu() end
+        end))
+
+        return {
+            Set = function(_, val, silent)
+                if multi then
+                    table.clear(multiSet)
+                    for k, v in pairs(val or {}) do
+                        if type(k) == "number" then multiSet[v] = true elseif v then multiSet[k] = true end
+                    end
+                else
+                    setSelected(val)
+                end
+                selLbl.Text = GetDisplayText()
+                if not silent then FireCallbacks() end
+            end,
+            Get = function()
+                if not multi then return getSelected() end
+                local list = {}
+                for _, opt in ipairs(getOptions()) do
+                    if multiSet[opt] then table.insert(list, opt) end
+                end
+                return list
+            end,
+            Refresh = function(_, newOpts, keepSelection)
+                setOptions(newOpts or {})
+                if not keepSelection then
+                    table.clear(multiSet)
+                    setSelected(getOptions()[1])
+                end
+                selLbl.Text = GetDisplayText()
+                Window:CloseDropdowns()
+            end,
+            OnChanged = function(_, fn) table.insert(callbacks, fn) end,
+        }
+    end
+
+    -- 1) SWITCH / TOGGLE (supports both table cfg and positional: Name, Default, Callback)
+    function containerApi:AddSwitch(cfg, pDefault, pCallback)
+        if type(cfg) == "string" then
+            cfg = { Name = cfg, Default = pDefault, Callback = pCallback }
+        end
+        cfg = cfg or {}
+        local value = cfg.Default == true
+        local callbacks = {}
+        if cfg.Callback then table.insert(callbacks, cfg.Callback) end
+
+        local wrapper = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = zBase, Parent = bodyFrame,
+        }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }) })
+        RegisterSearch(cfg.Name, wrapper)
+
+        local row = Create("TextButton", {
+            LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 26),
+            BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = zBase, Parent = wrapper,
+        })
+        Window:_AttachTooltip(row, cfg.Tooltip)
+
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(1, -76, 1, 0), BackgroundTransparency = 1,
+            Text = cfg.Name or "Toggle", FontFace = Fonts.Medium, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = row,
+        })
+        Window._BindTheme(lbl, "TextColor3", "TextPrimary")
+
+        local track = Create("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.fromOffset(44, 24),
+            BackgroundColor3 = value and Window.Theme.ToggleOn or Window.Theme.ToggleOff,
+            BorderSizePixel = 0, ZIndex = zBase, Parent = row,
+        }, { PillCorner() })
+        local tStroke = Stroke(Window.Theme.PillBorder, 1, 0.55)
+        tStroke.Parent = track
+        Window._BindTheme(tStroke, "Color", "PillBorder")
+
+        local knob = Create("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = value and UDim2.new(0, 23, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+            Size = UDim2.fromOffset(18, 18),
+            BackgroundColor3 = value and Window.Theme.ToggleKnobOn or Window.Theme.ToggleKnobOff,
+            BorderSizePixel = 0, ZIndex = zBase + 1, Parent = track,
+        }, { PillCorner() })
+
+        local function SyncVisual(animated)
+            local t = Window.Theme
+            local tBg = value and t.ToggleOn or t.ToggleOff
+            local kBg = value and t.ToggleKnobOn or t.ToggleKnobOff
+            local kPos = value and UDim2.new(0, 23, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+            if animated then
+                Tween(track, 0.22, { BackgroundColor3 = tBg })
+                Tween(knob, 0.26, { Position = kPos, BackgroundColor3 = kBg }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            else
+                track.BackgroundColor3 = tBg
+                knob.BackgroundColor3 = kBg
+                knob.Position = kPos
+            end
+        end
+
+        Window._OnThemeChanged(function() SyncVisual(false) end)
+
+        local function SetValue(newState, silent)
+            if value == newState then return end
+            value = newState
+            SyncVisual(true)
+            if not silent then
+                for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
+            end
+        end
+
+        Window._Track(row.MouseButton1Down:Connect(function() Tween(knob, 0.1, { Size = UDim2.fromOffset(21, 18) }) end))
+        Window._Track(row.MouseButton1Up:Connect(function() Tween(knob, 0.14, { Size = UDim2.fromOffset(18, 18) }) end))
+        Window._Track(row.MouseButton1Click:Connect(function() SetValue(not value, false) end))
+
+        local subDrawer = nil
+        local subMenuApi = nil
+        if cfg.SubMenu then
+            local subOpen = BoolOpt(cfg.SubMenuOpen, false)
+            local chev = Create("TextButton", {
+                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -54, 0.5, 0),
+                Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1,
+                Text = "›", Rotation = subOpen and 90 or 0, FontFace = Fonts.SemiBold, TextSize = 18,
+                TextColor3 = Window.Theme.TextMuted, AutoButtonColor = false, ZIndex = zBase + 1, Parent = row,
+            })
+            Window._BindTheme(chev, "TextColor3", "TextMuted")
+            subDrawer = Create("Frame", {
+                LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = Window.Theme.InputBg, Visible = subOpen, ZIndex = zBase, Parent = wrapper,
+            }, { Corner(10), Padding(10, 12, 10, 12), Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }) })
+            Window._BindTheme(subDrawer, "BackgroundColor3", "InputBg")
+            local subStroke = Stroke(Window.Theme.CardBorder, 1, 0.35)
+            subStroke.Parent = subDrawer
+            Window._BindTheme(subStroke, "Color", "CardBorder")
+
+            subMenuApi = {
+                Frame = subDrawer,
+                SetOpen = function(_, st)
+                    subOpen = st == true
+                    subDrawer.Visible = subOpen
+                    Tween(chev, 0.2, { Rotation = subOpen and 90 or 0 })
+                end,
+                GetOpen = function() return subOpen end,
+            }
+            local subFolders = { table.unpack(parentFolders) }
+            table.insert(subFolders, {
+                Card = wrapper,
+                SetOpen = function(_, st) subMenuApi:SetOpen(st) end,
+                GetOpen = function() return subOpen end,
+                Title = cfg.Name or "",
+            })
+            AttachWidgets(Window, tab, subMenuApi, subDrawer, subFolders, zBase)
+
+            Window._Track(chev.MouseButton1Click:Connect(function()
+                subMenuApi:SetOpen(not subOpen)
+            end))
+        end
+
+        return {
+            Set = function(_, v, silent) SetValue(v == true, silent) end,
+            Get = function() return value end,
+            OnChanged = function(_, fn) table.insert(callbacks, fn) end,
+            SubContainer = subDrawer,
+            SubMenu = subMenuApi,
+        }
+    end
+    containerApi.AddToggle = containerApi.AddSwitch
+
+    -- 2) SLIDER (supports table cfg or positional: Name, Min, Max, Default, Callback)
+    function containerApi:AddSlider(cfg, pMin, pMax, pDefault, pCallback)
+        if type(cfg) == "string" then
+            cfg = { Name = cfg, Min = pMin, Max = pMax, Default = pDefault, Callback = pCallback }
+        end
+        cfg = cfg or {}
+        local minVal = cfg.Min or 0
+        local maxVal = cfg.Max or 100
+        local step   = cfg.Step or 1
+        local suffix = cfg.Suffix or ""
+        local value  = math.clamp(cfg.Default or minVal, minVal, maxVal)
+        local callbacks = {}
+        if cfg.Callback then table.insert(callbacks, cfg.Callback) end
+
+        local container = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, 42),
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = bodyFrame,
+        })
+        RegisterSearch(cfg.Name, container)
+        Window:_AttachTooltip(container, cfg.Tooltip)
+
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(0.7, 0, 0, 18), BackgroundTransparency = 1,
+            Text = cfg.Name or "Slider", FontFace = Fonts.Medium, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = container,
+        })
+        Window._BindTheme(lbl, "TextColor3", "TextPrimary")
+
+        local function FormatVal(v)
+            if step < 1 then
+                return string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "") .. suffix
+            end
+            return tostring(math.floor(v + 0.5)) .. suffix
+        end
+
+        local valLbl = Create("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+            Size = UDim2.new(0.3, 0, 0, 18), BackgroundTransparency = 1,
+            Text = FormatVal(value), FontFace = Fonts.Medium, TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Window.Theme.TextMuted,
+            ZIndex = zBase, Parent = container,
+        })
+        Window._BindTheme(valLbl, "TextColor3", "TextMuted")
+
+        local hitArea = Create("TextButton", {
+            Position = UDim2.fromOffset(0, 20), Size = UDim2.new(1, 0, 0, 22),
+            BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = zBase, Parent = container,
+        })
+        local track = Create("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+            Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = Window.Theme.SliderTrack,
+            BorderSizePixel = 0, ZIndex = zBase, Parent = hitArea,
+        }, { PillCorner() })
+        Window._BindTheme(track, "BackgroundColor3", "SliderTrack")
+
+        local pct = (value - minVal) / math.max(maxVal - minVal, 0.0001)
+        local fill = Create("Frame", {
+            Size = UDim2.new(pct, 0, 1, 0), BackgroundColor3 = Window.Theme.SliderFill,
+            BorderSizePixel = 0, ZIndex = zBase + 1, Parent = track,
+        }, { PillCorner() })
+        Window._BindTheme(fill, "BackgroundColor3", "SliderFill")
+
+        local knob = Create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(pct, 0, 0.5, 0),
+            Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Window.Theme.SliderKnob,
+            BorderSizePixel = 0, ZIndex = zBase + 2, Parent = track,
+        }, { PillCorner() })
+        Window._BindTheme(knob, "BackgroundColor3", "SliderKnob")
+
+        local function SetValue(newVal, silent, animated)
+            local snapped = math.floor((newVal - minVal) / step + 0.5) * step + minVal
+            value = math.clamp(snapped, minVal, maxVal)
+            local p = (value - minVal) / math.max(maxVal - minVal, 0.0001)
+            valLbl.Text = FormatVal(value)
+            if animated then
+                Tween(fill, 0.14, { Size = UDim2.new(p, 0, 1, 0) })
+                Tween(knob, 0.14, { Position = UDim2.new(p, 0, 0.5, 0) })
+            else
+                fill.Size = UDim2.new(p, 0, 1, 0)
+                knob.Position = UDim2.new(p, 0, 0.5, 0)
+            end
+            if not silent then
+                for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
+            end
+        end
+
+        local sliding = false
+        local function UpdateMouse()
+            local x = UserInputService:GetMouseLocation().X
+            local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+            SetValue(minVal + (maxVal - minVal) * rel, false, false)
+        end
+
+        Window._Track(hitArea.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                sliding = true
+                Tween(knob, 0.1, { Size = UDim2.fromOffset(17, 17) })
+                UpdateMouse()
+            end
+        end))
+        Window._Track(UserInputService.InputChanged:Connect(function(input)
+            if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                UpdateMouse()
+            end
+        end))
+        Window._Track(UserInputService.InputEnded:Connect(function(input)
+            if sliding and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+                sliding = false
+                Tween(knob, 0.14, { Size = UDim2.fromOffset(14, 14) })
+            end
+        end))
+
+        return {
+            Set = function(_, v, silent) SetValue(v, silent, true) end,
+            Get = function() return value end,
+            SetMinMax = function(_, mn, mx) minVal = mn maxVal = mx SetValue(value, true, false) end,
+            OnChanged = function(_, fn) table.insert(callbacks, fn) end,
+        }
+    end
+
+    -- 3) DROPDOWN (supports table cfg or positional: Name, Options, Default, Callback)
+    function containerApi:AddDropdown(cfg, pOptions, pDefault, pCallback)
+        if type(cfg) == "string" then
+            cfg = { Name = cfg, Options = pOptions, Default = pDefault, Callback = pCallback }
+        end
+        cfg = cfg or {}
+        local options   = cfg.Options or {}
+        local multi     = cfg.Multi == true
+        local callbacks = {}
+        if cfg.Callback then table.insert(callbacks, cfg.Callback) end
+
+        local selected = nil
+        local multiSet = {}
+        if multi then
+            for k, v in pairs(cfg.Default or {}) do
+                if type(k) == "number" then multiSet[v] = true elseif v then multiSet[k] = true end
+            end
+        else
+            selected = cfg.Default or options[1]
+        end
+
+        local row = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, 30),
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = bodyFrame,
+        })
+        RegisterSearch(cfg.Name, row)
+        Window:_AttachTooltip(row, cfg.Tooltip)
+
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(0.46, 0, 1, 0), BackgroundTransparency = 1,
+            Text = cfg.Name or "Dropdown", FontFace = Fonts.Medium, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = row,
+        })
+        Window._BindTheme(lbl, "TextColor3", "TextPrimary")
+
+        local pill = Create("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.new(0, 0, 0, 28), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = Window.Theme.PillBg, Text = "", AutoButtonColor = false,
+            ClipsDescendants = true, ZIndex = zBase, Parent = row,
+        }, {
+            PillCorner(), Padding(0, 11, 0, 13),
+            Create("UISizeConstraint", { MaxSize = Vector2.new(210, 28) }),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
+        })
+        Window._BindTheme(pill, "BackgroundColor3", "PillBg")
+        local pStroke = Stroke(Window.Theme.PillBorder, 1, 0.35)
+        pStroke.Parent = pill
+        Window._BindTheme(pStroke, "Color", "PillBorder")
+
+        local function InitDisplay()
+            if not multi then return tostring(selected or "None") end
+            local list = {}
+            for _, opt in ipairs(options) do
+                if multiSet[opt] then table.insert(list, tostring(opt)) end
+            end
+            if #list == 0 then return "None" end
+            if #list <= 2 then return table.concat(list, ", ") end
+            return tostring(#list) .. " selected"
+        end
+
+        local selLbl = Create("TextLabel", {
+            Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundTransparency = 1, Text = InitDisplay(),
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            FontFace = Fonts.Medium, TextSize = 12, TextColor3 = Window.Theme.TextPrimary,
+            ZIndex = zBase + 1, Parent = pill,
+        }, { Create("UISizeConstraint", { MaxSize = Vector2.new(164, 28) }) })
+        Window._BindTheme(selLbl, "TextColor3", "TextPrimary")
+
+        local chev = Create("TextLabel", {
+            Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1,
+            Text = "⌄", FontFace = Fonts.SemiBold, TextSize = 13,
+            TextColor3 = Window.Theme.TextMuted, ZIndex = zBase + 1, Parent = pill,
+        })
+        Window._BindTheme(chev, "TextColor3", "TextMuted")
+
+        return BuildDropdownCore(
+            pill, selLbl, chev, cfg,
+            function() return options end,
+            function(o) options = o end,
+            multi, multiSet,
+            function() return selected end,
+            function(s) selected = s end,
+            callbacks
+        )
+    end
+
+    -- 4) BUTTON (supports table cfg or positional: Name, Callback)
+    function containerApi:AddButton(cfg, pCallback)
+        if type(cfg) == "string" then
+            cfg = { Name = cfg, Callback = pCallback }
+        end
+        cfg = cfg or {}
+        local style = cfg.Style or "Secondary"
+        local bgKey = "PillBg"
+        local fgKey = "TextPrimary"
+        if style == "Primary" then bgKey = "PrimaryBtnBg" fgKey = "PrimaryBtnText"
+        elseif style == "Danger" then bgKey = "DangerBg" end
+
+        local bg = Window.Theme[bgKey]
+        local fg = (style == "Danger") and Color3.fromRGB(255, 255, 255) or Window.Theme[fgKey]
+
+        local btn = Create("TextButton", {
+            LayoutOrder = NextOrder(),
+            Size = UDim2.new(1, 0, 0, style == "Compact" and 28 or 33),
+            BackgroundColor3 = bg, Text = "", AutoButtonColor = false, ZIndex = zBase, Parent = bodyFrame,
+        }, { PillCorner() })
+        RegisterSearch(cfg.Name or cfg.Text, btn)
+        Window:_AttachTooltip(btn, cfg.Tooltip)
+
+        local lbl, ico, isImg = PopulateButtonContent(btn, cfg.Icon, cfg.Name or cfg.Text or "Button", fg, 12, zBase + 1)
+        Window._BindTheme(btn, "BackgroundColor3", bgKey)
+        if style ~= "Danger" then
+            Window._BindTheme(lbl, "TextColor3", fgKey)
+            if ico then Window._BindTheme(ico, isImg and "ImageColor3" or "TextColor3", fgKey) end
+        end
+        if style == "Secondary" or style == "Compact" then
+            local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
+            st.Parent = btn
+            Window._BindTheme(st, "Color", "PillBorder")
+        end
+
+        Window._Track(btn.MouseButton1Click:Connect(function()
+            if cfg.Callback then task.spawn(cfg.Callback) end
+        end))
+
+        return {
+            Button = btn,
+            SetText = function(_, txt) lbl.Text = tostring(txt) end,
+            Fire = function() if cfg.Callback then task.spawn(cfg.Callback) end end,
+        }
+    end
+
+    -- 5) TEXTBOX / INPUT (with ClipsDescendants = true for long Webhook URLs)
+    function containerApi:AddTextBox(cfg, pDefault, pCallback)
+        if type(cfg) == "string" then
+            cfg = { Name = cfg, Default = pDefault, Callback = pCallback }
+        end
+        cfg = cfg or {}
+        local callbacks = {}
+        if cfg.Callback then table.insert(callbacks, cfg.Callback) end
+
+        local row = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, 30),
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = bodyFrame,
+        })
+        RegisterSearch(cfg.Name, row)
+        Window:_AttachTooltip(row, cfg.Tooltip)
+
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(0.46, 0, 1, 0), BackgroundTransparency = 1,
+            Text = cfg.Name or "Input", FontFace = Fonts.Medium, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = row,
+        })
+        Window._BindTheme(lbl, "TextColor3", "TextPrimary")
+
+        local boxWrap = Create("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.new(0.52, 0, 0, 28), BackgroundColor3 = Window.Theme.InputBg,
+            ClipsDescendants = true, ZIndex = zBase, Parent = row,
+        }, { PillCorner() })
+        Window._BindTheme(boxWrap, "BackgroundColor3", "InputBg")
+        local bStroke = Stroke(Window.Theme.InputBorder, 1, 0.35)
+        bStroke.Parent = boxWrap
+        Window._BindTheme(bStroke, "Color", "InputBorder")
+
+        local box = Create("TextBox", {
+            Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0),
+            BackgroundTransparency = 1, Text = tostring(cfg.Default or ""),
+            PlaceholderText = cfg.Placeholder or "Enter...",
+            PlaceholderColor3 = Window.Theme.TextMuted, TextColor3 = Window.Theme.TextPrimary,
+            FontFace = Fonts.Regular, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+            ClipsDescendants = true, ClearTextOnFocus = cfg.ClearOnFocus == true,
+            ZIndex = zBase + 1, Parent = boxWrap,
+        })
+        Window._BindTheme(box, "TextColor3", "TextPrimary")
+        Window._BindTheme(box, "PlaceholderColor3", "TextMuted")
+
+        Window._Track(box.FocusLost:Connect(function(enterPressed)
+            local txt = box.Text
+            if cfg.Numeric then
+                txt = txt:gsub("[^%d%.%-]", "")
+                box.Text = txt
+            end
+            for _, cb in ipairs(callbacks) do task.spawn(cb, txt, enterPressed) end
+        end))
+
+        return {
+            Get = function() return box.Text end,
+            Set = function(_, txt, silent)
+                box.Text = tostring(txt)
+                if not silent then
+                    for _, cb in ipairs(callbacks) do task.spawn(cb, box.Text, false) end
+                end
+            end,
+            OnChanged = function(_, fn) table.insert(callbacks, fn) end,
+        }
+    end
+    containerApi.AddInput = containerApi.AddTextBox
+
+    -- 6) LABEL (Live :SetText(), :SetColor(), :ResetColor())
+    function containerApi:AddLabel(cfg)
+        if type(cfg) == "string" then cfg = { Text = cfg } end
+        cfg = cfg or {}
+        local customColor = cfg.Color
+        local lbl = Create("TextLabel", {
+            LayoutOrder = NextOrder(),
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Text = tostring(cfg.Text or ""),
+            TextWrapped = true, FontFace = Fonts.Medium, TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextColor3 = customColor or Window.Theme.TextSecondary,
+            ZIndex = zBase, Parent = bodyFrame,
+        })
+        Window._OnThemeChanged(function(t)
+            if not customColor and lbl and lbl.Parent then
+                lbl.TextColor3 = t.TextSecondary
+            end
+        end)
+        RegisterSearch(cfg.Text, lbl)
+        Window:_AttachTooltip(lbl, cfg.Tooltip)
+        return {
+            Label = lbl,
+            SetText = function(_, txt) lbl.Text = tostring(txt) end,
+            Set = function(_, txt) lbl.Text = tostring(txt) end,
+            Get = function() return lbl.Text end,
+            SetColor = function(_, c3)
+                customColor = c3
+                lbl.TextColor3 = c3
+            end,
+            ResetColor = function()
+                customColor = nil
+                lbl.TextColor3 = Window.Theme.TextSecondary
+            end,
+        }
+    end
+
+    -- 7) HORIZONTAL ALIGNMENT / ROW (Button, TextBox, Label, Switch, Dropdown, Slider — all themed & searchable)
+    function containerApi:AddHorizontalAlignment()
+        local rowH = 32
+        local rowFrame = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, rowH),
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = bodyFrame,
+        })
+        local layout = Create("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 8),
+            Parent = rowFrame,
+        })
+
+        local items = {}
+        local function Reflow()
+            local n = math.max(#items, 1)
+            local gap = 8 * (n - 1)
+            rowFrame.Size = UDim2.new(1, 0, 0, rowH)
+            for _, entry in ipairs(items) do
+                entry.Obj.Size = UDim2.new(1 / n, -gap / n, 0, entry.Height or 30)
+            end
+        end
+
+        local rowApi = { Frame = rowFrame, Layout = layout }
+
+        function rowApi:AddButton(bCfg, pCallback)
+            if type(bCfg) == "string" then bCfg = { Name = bCfg, Callback = pCallback } end
+            bCfg = bCfg or {}
+            local style = bCfg.Style or "Secondary"
+            local bgKey = style == "Primary" and "PrimaryBtnBg" or (style == "Danger" and "DangerBg" or "PillBg")
+            local fgKey = style == "Primary" and "PrimaryBtnText" or "TextPrimary"
+            local bg = Window.Theme[bgKey]
+            local fg = (style == "Danger") and Color3.fromRGB(255, 255, 255) or Window.Theme[fgKey]
+
+            local b = Create("TextButton", {
+                Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = bg,
+                Text = "", AutoButtonColor = false, ZIndex = zBase, Parent = rowFrame,
+            }, { PillCorner() })
+            local lbl, ico, isImg = PopulateButtonContent(b, bCfg.Icon, bCfg.Name or bCfg.Text or "Button", fg, 12, zBase + 1)
+            Window._BindTheme(b, "BackgroundColor3", bgKey)
+            if style ~= "Danger" then
+                Window._BindTheme(lbl, "TextColor3", fgKey)
+                if ico then Window._BindTheme(ico, isImg and "ImageColor3" or "TextColor3", fgKey) end
+            end
+            if style ~= "Primary" and style ~= "Danger" then
+                local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
+                st.Parent = b
+                Window._BindTheme(st, "Color", "PillBorder")
+            end
+            RegisterSearch(bCfg.Name or bCfg.Text, rowFrame)
+            Window:_AttachTooltip(b, bCfg.Tooltip)
+            Window._Track(b.MouseButton1Click:Connect(function()
+                if bCfg.Callback then task.spawn(bCfg.Callback) end
+            end))
+            table.insert(items, { Obj = b, Height = 30 })
+            Reflow()
+            return { Button = b, SetText = function(_, t) lbl.Text = tostring(t) end }
+        end
+
+        function rowApi:AddTextBox(tCfg, pDefault, pCallback)
+            if type(tCfg) == "string" then tCfg = { Placeholder = tCfg, Default = pDefault, Callback = pCallback } end
+            tCfg = tCfg or {}
+            local wrap = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = Window.Theme.InputBg,
+                ClipsDescendants = true, ZIndex = zBase, Parent = rowFrame,
+            }, { PillCorner() })
+            Window._BindTheme(wrap, "BackgroundColor3", "InputBg")
+            local st = Stroke(Window.Theme.InputBorder, 1, 0.35)
+            st.Parent = wrap
+            Window._BindTheme(st, "Color", "InputBorder")
+
+            local box = Create("TextBox", {
+                Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0),
+                BackgroundTransparency = 1, Text = tostring(tCfg.Default or ""),
+                PlaceholderText = tCfg.Placeholder or tCfg.Name or "Enter...",
+                PlaceholderColor3 = Window.Theme.TextMuted, TextColor3 = Window.Theme.TextPrimary,
+                FontFace = Fonts.Regular, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+                ClipsDescendants = true, ClearTextOnFocus = tCfg.ClearOnFocus == true,
+                ZIndex = zBase + 1, Parent = wrap,
+            })
+            Window._BindTheme(box, "TextColor3", "TextPrimary")
+            Window._BindTheme(box, "PlaceholderColor3", "TextMuted")
+            RegisterSearch(tCfg.Name or tCfg.Placeholder, rowFrame)
+            Window:_AttachTooltip(wrap, tCfg.Tooltip)
+
+            Window._Track(box.FocusLost:Connect(function(ep)
+                local txt = box.Text
+                if tCfg.Numeric then
+                    txt = txt:gsub("[^%d%.%-]", "")
+                    box.Text = txt
+                end
+                if tCfg.Callback then task.spawn(tCfg.Callback, txt, ep) end
+            end))
+            table.insert(items, { Obj = wrap, Height = 30 })
+            Reflow()
+            return {
+                Get = function() return box.Text end,
+                Set = function(_, v) box.Text = tostring(v) end,
+            }
+        end
+        rowApi.AddInput = rowApi.AddTextBox
+
+        function rowApi:AddLabel(lCfg)
+            if type(lCfg) == "string" then lCfg = { Text = lCfg } end
+            lCfg = lCfg or {}
+            local customColor = lCfg.Color
+            local l = Create("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1,
+                Text = tostring(lCfg.Text or ""), FontFace = Fonts.Medium, TextSize = 12,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                TextColor3 = customColor or Window.Theme.TextSecondary,
+                ZIndex = zBase, Parent = rowFrame,
+            })
+            Window._OnThemeChanged(function(t)
+                if not customColor and l and l.Parent then l.TextColor3 = t.TextSecondary end
+            end)
+            RegisterSearch(lCfg.Text, rowFrame)
+            Window:_AttachTooltip(l, lCfg.Tooltip)
+            table.insert(items, { Obj = l, Height = 30 })
+            Reflow()
+            return {
+                Label = l,
+                SetText = function(_, t) l.Text = tostring(t) end,
+                Get = function() return l.Text end,
+                SetColor = function(_, c3) customColor = c3 l.TextColor3 = c3 end,
+            }
+        end
+
+        function rowApi:AddSwitch(swCfg, pDefault, pCallback)
+            if type(swCfg) == "string" then swCfg = { Name = swCfg, Default = pDefault, Callback = pCallback } end
+            swCfg = swCfg or {}
+            local val = swCfg.Default == true
+            local b = Create("TextButton", {
+                Size = UDim2.new(1, 0, 0, 30),
+                BackgroundColor3 = val and Window.Theme.ToggleOn or Window.Theme.PillBg,
+                Text = swCfg.Name or "Switch", FontFace = Fonts.SemiBold, TextSize = 12,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                TextColor3 = val and Window.Theme.ToggleKnobOn or Window.Theme.TextSecondary,
+                AutoButtonColor = false, ZIndex = zBase, Parent = rowFrame,
+            }, { PillCorner() })
+            local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
+            st.Parent = b
+            Window._BindTheme(st, "Color", "PillBorder")
+
+            local function SyncRowSwitch(animated)
+                local bg = val and Window.Theme.ToggleOn or Window.Theme.PillBg
+                local fg = val and Window.Theme.ToggleKnobOn or Window.Theme.TextSecondary
+                if animated then
+                    Tween(b, 0.16, { BackgroundColor3 = bg, TextColor3 = fg })
+                else
+                    b.BackgroundColor3 = bg
+                    b.TextColor3 = fg
+                end
+            end
+            Window._OnThemeChanged(function() SyncRowSwitch(false) end)
+
+            local function SetV(v, silent)
+                val = v == true
+                SyncRowSwitch(true)
+                if not silent and swCfg.Callback then task.spawn(swCfg.Callback, val) end
+            end
+            RegisterSearch(swCfg.Name, rowFrame)
+            Window:_AttachTooltip(b, swCfg.Tooltip)
+            Window._Track(b.MouseButton1Click:Connect(function() SetV(not val, false) end))
+            table.insert(items, { Obj = b, Height = 30 })
+            Reflow()
+            return { Set = function(_, v, s) SetV(v, s) end, Get = function() return val end }
+        end
+        rowApi.AddToggle = rowApi.AddSwitch
+
+        function rowApi:AddDropdown(dCfg, pOptions, pDefault, pCallback)
+            if type(dCfg) == "string" then
+                dCfg = { Name = dCfg, Options = pOptions, Default = pDefault, Callback = pCallback }
+            end
+            dCfg = dCfg or {}
+            local options   = dCfg.Options or {}
+            local multi     = dCfg.Multi == true
+            local callbacks = {}
+            if dCfg.Callback then table.insert(callbacks, dCfg.Callback) end
+            local selected = nil
+            local multiSet = {}
+            if multi then
+                for k, v in pairs(dCfg.Default or {}) do
+                    if type(k) == "number" then multiSet[v] = true elseif v then multiSet[k] = true end
+                end
+            else
+                selected = dCfg.Default or options[1]
+            end
+
+            local pill = Create("TextButton", {
+                Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = Window.Theme.PillBg,
+                Text = "", AutoButtonColor = false, ClipsDescendants = true, ZIndex = zBase, Parent = rowFrame,
+            }, { PillCorner(), Padding(0, 10, 0, 12) })
+            Window._BindTheme(pill, "BackgroundColor3", "PillBg")
+            local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
+            st.Parent = pill
+            Window._BindTheme(st, "Color", "PillBorder")
+
+            local initTxt = multi and "None" or tostring(selected or dCfg.Name or "Select")
+            if multi then
+                local list = {}
+                for _, o in ipairs(options) do if multiSet[o] then table.insert(list, tostring(o)) end end
+                if #list == 1 or #list == 2 then initTxt = table.concat(list, ", ")
+                elseif #list > 2 then initTxt = tostring(#list) .. " selected" end
+            end
+
+            local selLbl = Create("TextLabel", {
+                Size = UDim2.new(1, -18, 1, 0), BackgroundTransparency = 1,
+                Text = initTxt, FontFace = Fonts.Medium, TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+                TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase + 1, Parent = pill,
+            })
+            Window._BindTheme(selLbl, "TextColor3", "TextPrimary")
+
+            local chev = Create("TextLabel", {
+                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+                Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1,
+                Text = "⌄", FontFace = Fonts.SemiBold, TextSize = 13,
+                TextColor3 = Window.Theme.TextMuted, ZIndex = zBase + 1, Parent = pill,
+            })
+            Window._BindTheme(chev, "TextColor3", "TextMuted")
+
+            RegisterSearch(dCfg.Name, rowFrame)
+            Window:_AttachTooltip(pill, dCfg.Tooltip)
+            table.insert(items, { Obj = pill, Height = 30 })
+            Reflow()
+
+            return BuildDropdownCore(
+                pill, selLbl, chev, dCfg,
+                function() return options end,
+                function(o) options = o end,
+                multi, multiSet,
+                function() return selected end,
+                function(s) selected = s end,
+                callbacks
+            )
+        end
+
+        function rowApi:AddSlider(sCfg, pMin, pMax, pDefault, pCallback)
+            if type(sCfg) == "string" then
+                sCfg = { Name = sCfg, Min = pMin, Max = pMax, Default = pDefault, Callback = pCallback }
+            end
+            sCfg = sCfg or {}
+            rowH = math.max(rowH, 42)
+            local minVal = sCfg.Min or 0
+            local maxVal = sCfg.Max or 100
+            local step   = sCfg.Step or 1
+            local suffix = sCfg.Suffix or ""
+            local value  = math.clamp(sCfg.Default or minVal, minVal, maxVal)
+            local callbacks = {}
+            if sCfg.Callback then table.insert(callbacks, sCfg.Callback) end
+
+            local box = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, ZIndex = zBase, Parent = rowFrame,
+            })
+            RegisterSearch(sCfg.Name, rowFrame)
+            Window:_AttachTooltip(box, sCfg.Tooltip)
+
+            local lbl = Create("TextLabel", {
+                Size = UDim2.new(0.65, 0, 0, 16), BackgroundTransparency = 1,
+                Text = sCfg.Name or "Slider", FontFace = Fonts.Medium, TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+                TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = box,
+            })
+            Window._BindTheme(lbl, "TextColor3", "TextPrimary")
+
+            local function FormatVal(v)
+                if step < 1 then
+                    return string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "") .. suffix
+                end
+                return tostring(math.floor(v + 0.5)) .. suffix
+            end
+
+            local valLbl = Create("TextLabel", {
+                AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+                Size = UDim2.new(0.35, 0, 0, 16), BackgroundTransparency = 1,
+                Text = FormatVal(value), FontFace = Fonts.Medium, TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Window.Theme.TextMuted,
+                ZIndex = zBase, Parent = box,
+            })
+            Window._BindTheme(valLbl, "TextColor3", "TextMuted")
+
+            local hitArea = Create("TextButton", {
+                Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 20),
+                BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = zBase, Parent = box,
+            })
+            local track = Create("Frame", {
+                AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+                Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = Window.Theme.SliderTrack,
+                BorderSizePixel = 0, ZIndex = zBase, Parent = hitArea,
+            }, { PillCorner() })
+            Window._BindTheme(track, "BackgroundColor3", "SliderTrack")
+
+            local pct = (value - minVal) / math.max(maxVal - minVal, 0.0001)
+            local fill = Create("Frame", {
+                Size = UDim2.new(pct, 0, 1, 0), BackgroundColor3 = Window.Theme.SliderFill,
+                BorderSizePixel = 0, ZIndex = zBase + 1, Parent = track,
+            }, { PillCorner() })
+            Window._BindTheme(fill, "BackgroundColor3", "SliderFill")
+
+            local knob = Create("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(pct, 0, 0.5, 0),
+                Size = UDim2.fromOffset(12, 12), BackgroundColor3 = Window.Theme.SliderKnob,
+                BorderSizePixel = 0, ZIndex = zBase + 2, Parent = track,
+            }, { PillCorner() })
+            Window._BindTheme(knob, "BackgroundColor3", "SliderKnob")
+
+            local function SetValue(newVal, silent)
+                local snapped = math.floor((newVal - minVal) / step + 0.5) * step + minVal
+                value = math.clamp(snapped, minVal, maxVal)
+                local p = (value - minVal) / math.max(maxVal - minVal, 0.0001)
+                valLbl.Text = FormatVal(value)
+                fill.Size = UDim2.new(p, 0, 1, 0)
+                knob.Position = UDim2.new(p, 0, 0.5, 0)
+                if not silent then
+                    for _, cb in ipairs(callbacks) do task.spawn(cb, value) end
+                end
+            end
+
+            local sliding = false
+            local function UpdateMouse()
+                local x = UserInputService:GetMouseLocation().X
+                local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+                SetValue(minVal + (maxVal - minVal) * rel, false)
+            end
+            Window._Track(hitArea.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    sliding = true
+                    UpdateMouse()
+                end
+            end))
+            Window._Track(UserInputService.InputChanged:Connect(function(input)
+                if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                    UpdateMouse()
+                end
+            end))
+            Window._Track(UserInputService.InputEnded:Connect(function(input)
+                if sliding and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+                    sliding = false
+                end
+            end))
+
+            table.insert(items, { Obj = box, Height = 40 })
+            Reflow()
+            return {
+                Set = function(_, v, silent) SetValue(v, silent) end,
+                Get = function() return value end,
+                SetMinMax = function(_, mn, mx) minVal = mn maxVal = mx SetValue(value, true) end,
+                OnChanged = function(_, fn) table.insert(callbacks, fn) end,
+            }
+        end
+
+        return rowApi
+    end
+    containerApi.AddRow = containerApi.AddHorizontalAlignment
+
+    -- 8) KEYBIND PICKER (sets Window._ListeningKeybind to avoid colliding with ToggleKey)
+    function containerApi:AddKeybind(cfg, pDefault, pCallback)
+        if type(cfg) == "string" then
+            cfg = { Name = cfg, Default = pDefault, Callback = pCallback }
+        end
+        cfg = cfg or {}
+        local key = cfg.Default or Enum.KeyCode.RightShift
+        local listening = false
+
+        local row = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, 28),
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = bodyFrame,
+        })
+        RegisterSearch(cfg.Name, row)
+        Window:_AttachTooltip(row, cfg.Tooltip)
+
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(0.6, 0, 1, 0), BackgroundTransparency = 1,
+            Text = cfg.Name or "Keybind", FontFace = Fonts.Medium, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = row,
+        })
+        Window._BindTheme(lbl, "TextColor3", "TextPrimary")
+
+        local badge = Create("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.new(0, 0, 0, 25), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = Window.Theme.PillBg, Text = key and key.Name or "None",
+            FontFace = Fonts.Medium, TextSize = 11, TextColor3 = Window.Theme.TextSecondary,
+            AutoButtonColor = false, ZIndex = zBase, Parent = row,
+        }, { PillCorner(), Padding(0, 11, 0, 11) })
+        Window._BindTheme(badge, "BackgroundColor3", "PillBg")
+        Window._BindTheme(badge, "TextColor3", "TextSecondary")
+        local kbStroke = Stroke(Window.Theme.PillBorder, 1, 0.35)
+        kbStroke.Parent = badge
+        Window._BindTheme(kbStroke, "Color", "PillBorder")
+
+        Window._Track(badge.MouseButton1Click:Connect(function()
+            listening = true
+            Window._ListeningKeybind = true
+            badge.Text = "..."
+        end))
+
+        Window._Track(UserInputService.InputBegan:Connect(function(input, gp)
+            if listening and input.UserInputType == Enum.UserInputType.Keyboard then
+                listening = false
+                if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Backspace then
+                    key = nil
+                    badge.Text = "None"
+                else
+                    key = input.KeyCode
+                    badge.Text = key.Name
+                end
+                task.defer(function() Window._ListeningKeybind = false end)
+                if cfg.ChangedCallback then task.spawn(cfg.ChangedCallback, key) end
+            elseif not gp and not Window._ListeningKeybind and key and input.KeyCode == key then
+                if cfg.Callback then task.spawn(cfg.Callback) end
+            end
+        end))
+
+        return {
+            Get = function() return key end,
+            Set = function(_, k) key = k badge.Text = k and k.Name or "None" end,
+        }
+    end
+
+    -- 9) NESTED FOLDER / SUB-SECTION (allows AddFolder inside AddFolder / AddSection)
+    function containerApi:AddFolder(subCfg, pDefaultOpen)
+        if type(subCfg) == "string" then
+            subCfg = { Title = subCfg, DefaultOpen = pDefaultOpen }
+        end
+        subCfg = subCfg or {}
+        local collapsible = BoolOpt(subCfg.Collapsible, true)
+        local isOpen = BoolOpt(subCfg.DefaultOpen, true)
+
+        local subCard = Create("Frame", {
+            Name = "NestedFolder_" .. (subCfg.Title or "Folder"),
+            LayoutOrder = NextOrder(),
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = Window.Theme.InputBg, BorderSizePixel = 0,
+            ZIndex = zBase, Parent = bodyFrame,
+        }, {
+            Corner(12), Padding(11, 13, 11, 13),
+            Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 9) }),
+        })
+        Window._BindTheme(subCard, "BackgroundColor3", "InputBg")
+        local subStroke = Stroke(Window.Theme.CardBorder, 1, 0.25)
+        subStroke.Parent = subCard
+        Window._BindTheme(subStroke, "Color", "CardBorder")
+
+        local subBody = Create("Frame", {
+            Name = "Body", LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Visible = isOpen, ZIndex = zBase, Parent = subCard,
+        }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 9) }) })
+
+        local chev = nil
+        if subCfg.Title and subCfg.Title ~= "" then
+            local headBtn = Create("TextButton", {
+                LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 20),
+                BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = zBase, Parent = subCard,
+            })
+            local header = Create("TextLabel", {
+                Size = UDim2.new(1, -22, 1, 0), BackgroundTransparency = 1,
+                Text = subCfg.Title, FontFace = Fonts.SemiBold, TextSize = 13,
+                TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextPrimary,
+                ZIndex = zBase, Parent = headBtn,
+            })
+            Window._BindTheme(header, "TextColor3", "TextPrimary")
+            if collapsible then
+                chev = Create("TextLabel", {
+                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+                    Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1,
+                    Text = "›", Rotation = isOpen and 90 or 0, FontFace = Fonts.SemiBold,
+                    TextSize = 16, TextColor3 = Window.Theme.TextMuted, ZIndex = zBase, Parent = headBtn,
+                })
+                Window._BindTheme(chev, "TextColor3", "TextMuted")
+                Window._Track(headBtn.MouseButton1Click:Connect(function()
+                    isOpen = not isOpen
+                    subBody.Visible = isOpen
+                    Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 })
+                end))
+            end
+        end
+
+        local subApi = {
+            Window = Window, Tab = tab, Card = subCard, Body = subBody, Title = subCfg.Title or "",
+            SetOpen = function(_, st)
+                isOpen = st == true
+                subBody.Visible = isOpen
+                if chev then Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 }) end
+            end,
+            GetOpen = function() return isOpen end,
+        }
+        if tab then table.insert(Window.AllSections, subApi) end
+        local nextFolders = { table.unpack(parentFolders) }
+        table.insert(nextFolders, subApi)
+        AttachWidgets(Window, tab, subApi, subBody, nextFolders, zBase)
+        return subApi
+    end
+    containerApi.AddSection = containerApi.AddFolder
+
+    -- 10) DIVIDER
+    function containerApi:AddDivider()
+        local line = Create("Frame", {
+            LayoutOrder = NextOrder(), Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = Window.Theme.Divider, BorderSizePixel = 0, ZIndex = zBase, Parent = bodyFrame,
+        })
+        Window._BindTheme(line, "BackgroundColor3", "Divider")
+        return line
+    end
+end
+
+function SableUI.CreateWindow(config)
+    config = config or {}
+    local title      = config.Title or "sable"
+    local version    = config.Version or "v1.1.1"
+    local logoIcon   = config.Logo
+    local themeName  = Themes[config.Theme] and config.Theme or "Dark"
+    local toggleKey  = config.ToggleKey or Enum.KeyCode.RightShift
+    local startSize  = config.Size or Vector2.new(860, 560)
+    local minSize    = config.MinSize or Vector2.new(620, 410)
+    local maxSize    = config.MaxSize or Vector2.new(1280, 820)
+    local sidebarW   = config.SidebarWidth or 194
+    local showMobile = config.MobileButton
+    if showMobile == nil then
+        showMobile = UserInputService.TouchEnabled
+    end
+
+    local Window = setmetatable({}, SableUI)
+    Window.Title             = title
+    Window.ThemeName         = themeName
+    Window.Theme             = Themes[themeName]
+    Window.ToggleKey         = toggleKey
+    Window.Connections       = {}
+    Window.ThemeBindings     = {}
+    Window.ThemeCallbacks    = {}
+    Window.Tabs              = {}
+    Window.AllSections       = {}
+    Window.SearchIndex       = {}
+    Window.ActiveTab         = nil
+    Window.Visible           = true
+    Window.SidebarCollapsed  = false
+    Window.SidebarWidth      = sidebarW
+    Window.ScaleValue        = 1
+    Window.OpenDropdowns     = {}
+    Window.StatusWidgets     = {}
+    Window.Destroyed         = false
+    Window._ListeningKeybind = false
+    Window._SavedFolderOpen  = nil
+
+    local function Track(conn)
+        table.insert(Window.Connections, conn)
+        return conn
+    end
+
+    local function BindTheme(obj, prop, key, transform)
+        table.insert(Window.ThemeBindings, {
+            Object = obj,
+            Prop = prop,
+            Key = key,
+            Transform = transform,
+        })
+        local val = Window.Theme[key]
+        if transform then
+            val = transform(val, Window.Theme)
+        end
+        obj[prop] = val
+    end
+
+    local function OnThemeChanged(fn)
+        table.insert(Window.ThemeCallbacks, fn)
+    end
+
+    Window._Track = Track
+    Window._BindTheme = BindTheme
+    Window._OnThemeChanged = OnThemeChanged
+
+    local parentGui = GetGuiParent()
+    local existing = parentGui:FindFirstChild("SableUI_" .. title)
+    if existing then existing:Destroy() end
+
+    local ScreenGui = Create("ScreenGui", {
+        Name = "SableUI_" .. title,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        Parent = parentGui,
+    })
+    Window.ScreenGui = ScreenGui
+
+    -- ========================================================================
+    -- HOVER TOOLTIP LAYER (viewport-clamped & auto-cleared)
+    -- ========================================================================
+    local TooltipFrame = Create("Frame", {
+        Name = "Tooltip",
+        Size = UDim2.new(0, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.XY,
+        BackgroundColor3 = Window.Theme.CardBgElevated,
+        BackgroundTransparency = 0.06,
+        Visible = false,
+        ZIndex = 120,
+        Parent = ScreenGui,
+    }, { Corner(9), Padding(6, 10, 6, 10) })
+    Window._TooltipFrame = TooltipFrame
+    BindTheme(TooltipFrame, "BackgroundColor3", "CardBgElevated")
+    local ttStroke = Stroke(Window.Theme.ShellBorder, 1, 0.35)
+    ttStroke.Parent = TooltipFrame
+    BindTheme(ttStroke, "Color", "ShellBorder")
+
+    local TooltipLabel = Create("TextLabel", {
+        Size = UDim2.new(0, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.XY,
+        BackgroundTransparency = 1,
+        Text = "",
+        TextWrapped = true,
+        FontFace = Fonts.Medium,
+        TextSize = 11,
+        TextColor3 = Window.Theme.TextPrimary,
+        ZIndex = 121,
+        Parent = TooltipFrame,
+    }, { Create("UISizeConstraint", { MaxSize = Vector2.new(260, 120) }) })
+    BindTheme(TooltipLabel, "TextColor3", "TextPrimary")
+
+    function Window:_HideTooltip()
+        TooltipFrame.Visible = false
+    end
+
+    function Window:_AttachTooltip(guiObj, text)
+        if not text or text == "" then return end
+        Track(guiObj.MouseEnter:Connect(function()
+            if not Window.Visible then return end
+            TooltipLabel.Text = text
+            TooltipFrame.Visible = true
+        end))
+        Track(guiObj.MouseLeave:Connect(function()
+            TooltipFrame.Visible = false
+        end))
+    end
+
+    -- ========================================================================
+    -- ROOT WINDOW CONTAINER
+    -- ========================================================================
+    local Root = Create("Frame", {
+        Name = "WindowRoot",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(startSize.X, startSize.Y),
+        BackgroundTransparency = 1,
+        Parent = ScreenGui,
+    })
+    Window.Root = Root
+
+    local UIScale = Create("UIScale", { Scale = 0.94, Parent = Root })
+    Window.UIScale = UIScale
+
+    Create("ImageLabel", {
+        Name = "Shadow",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 10),
+        Size = UDim2.new(1, 60, 1, 60),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://6015897843",
+        ImageColor3 = Color3.fromRGB(0, 0, 0),
+        ImageTransparency = 0.34,
+        ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(49, 49, 450, 450),
+        ZIndex = 0,
+        Parent = Root,
+    })
+
+    local Shell = Create("Frame", {
+        Name = "Shell",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Window.Theme.ShellTop,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = Root,
+    }, { Corner(18) })
+    Window.Shell = Shell
+
+    local ShellGrad = Create("UIGradient", {
+        Rotation = 90,
+        Color = ColorSequence.new(Window.Theme.ShellTop, Window.Theme.ShellBottom),
+        Parent = Shell,
+    })
+    BindTheme(ShellGrad, "Color", "ShellTop", function(_, t)
+        return ColorSequence.new(t.ShellTop, t.ShellBottom)
+    end)
+
+    local ShellStroke = Stroke(Window.Theme.ShellBorder, 1, 0.4)
+    ShellStroke.Parent = Shell
+    BindTheme(ShellStroke, "Color", "ShellBorder")
+
+    -- ========================================================================
+    -- LEFT FROSTED SIDEBAR
+    -- ========================================================================
+    local Sidebar = Create("Frame", {
+        Name = "Sidebar",
+        Size = UDim2.new(0, sidebarW, 1, 0),
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
+        Parent = Shell,
+    })
+    Window.Sidebar = Sidebar
+
+    local BrandHeader = Create("Frame", {
+        Name = "BrandHeader",
+        Size = UDim2.new(1, 0, 0, 52),
+        BackgroundTransparency = 1,
+        Parent = Sidebar,
+    })
+
+    if logoIcon then
+        local customLogo, isImg = CreateIcon(logoIcon, 20, Window.Theme.TextPrimary, 3)
+        customLogo.Position = UDim2.fromOffset(16, 16)
+        customLogo.Parent = BrandHeader
+        BindTheme(customLogo, isImg and "ImageColor3" or "TextColor3", "TextPrimary")
+    else
+        local LogoStar = CreateStarburst(18, Window.Theme.TextPrimary, 0)
+        LogoStar.Position = UDim2.fromOffset(17, 17)
+        LogoStar.Parent = BrandHeader
+    end
+
+    local BrandTitle = Create("TextLabel", {
+        Name = "Title",
+        Position = UDim2.fromOffset(44, 0),
+        Size = UDim2.new(1, -54, 1, 0),
+        BackgroundTransparency = 1,
+        Text = title,
+        FontFace = Fonts.SemiBold,
+        TextSize = 20,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextColor3 = Window.Theme.TextPrimary,
+        Parent = BrandHeader,
+    })
+    BindTheme(BrandTitle, "TextColor3", "TextPrimary")
+
+    -- Full-Pill Search Bar
+    local SearchWrap = Create("Frame", {
+        Name = "SearchWrap",
+        Position = UDim2.fromOffset(12, 52),
+        Size = UDim2.new(1, -24, 0, 33),
+        BackgroundColor3 = Window.Theme.InputBg,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = Sidebar,
+    }, { PillCorner() })
+    BindTheme(SearchWrap, "BackgroundColor3", "InputBg")
+
+    local SearchStroke = Stroke(Window.Theme.InputBorder, 1, 0.35)
+    SearchStroke.Parent = SearchWrap
+    BindTheme(SearchStroke, "Color", "InputBorder")
+
+    local SearchIcon = Create("TextLabel", {
+        Position = UDim2.fromOffset(10, 0),
+        Size = UDim2.fromOffset(18, 33),
+        BackgroundTransparency = 1,
+        Text = "⌕",
+        FontFace = Fonts.Medium,
+        TextSize = 15,
+        TextColor3 = Window.Theme.TextMuted,
+        Parent = SearchWrap,
+    })
+    BindTheme(SearchIcon, "TextColor3", "TextMuted")
+
+    local SearchBox = Create("TextBox", {
+        Name = "SearchBox",
+        Position = UDim2.fromOffset(30, 0),
+        Size = UDim2.new(1, -78, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        PlaceholderText = "Search",
+        PlaceholderColor3 = Window.Theme.TextMuted,
+        TextColor3 = Window.Theme.TextPrimary,
+        FontFace = Fonts.Medium,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClipsDescendants = true,
+        ClearTextOnFocus = false,
+        Parent = SearchWrap,
+    })
+    BindTheme(SearchBox, "TextColor3", "TextPrimary")
+    BindTheme(SearchBox, "PlaceholderColor3", "TextMuted")
+
+    local KeyBadge = Create("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -6, 0.5, 0),
+        Size = UDim2.fromOffset(38, 20),
+        BackgroundColor3 = Window.Theme.PillBg,
+        BorderSizePixel = 0,
+        Parent = SearchWrap,
+    }, { PillCorner() })
+    BindTheme(KeyBadge, "BackgroundColor3", "PillBg")
+
+    local KeyBadgeText = Create("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "Ctrl F",
+        FontFace = Fonts.Medium,
+        TextSize = 10,
+        TextColor3 = Window.Theme.TextMuted,
+        Parent = KeyBadge,
+    })
+    BindTheme(KeyBadgeText, "TextColor3", "TextMuted")
+
+    Track(SearchBox.Focused:Connect(function() Tween(SearchStroke, 0.16, { Transparency = 0.05 }) end))
+    Track(SearchBox.FocusLost:Connect(function() Tween(SearchStroke, 0.16, { Transparency = 0.35 }) end))
+
+    local NavScroll = Create("ScrollingFrame", {
+        Name = "NavScroll",
+        Position = UDim2.fromOffset(0, 94),
+        Size = UDim2.new(1, 0, 1, -134),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = Window.Theme.TextMuted,
+        ScrollBarImageTransparency = 0.65,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Parent = Sidebar,
+    })
+    Window.NavScroll = NavScroll
+
+    local ActivePill = Create("Frame", {
+        Name = "ActivePill",
+        Position = UDim2.fromOffset(10, 4),
+        Size = UDim2.new(1, -20, 0, 32),
+        BackgroundColor3 = Window.Theme.TabActiveTop,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 1,
+        Parent = NavScroll,
+    }, { PillCorner() })
+    Window.ActivePill = ActivePill
+
+    local ActivePillGrad = Create("UIGradient", {
+        Rotation = 90,
+        Color = ColorSequence.new(Window.Theme.TabActiveTop, Window.Theme.TabActiveBottom),
+        Parent = ActivePill,
+    })
+    BindTheme(ActivePillGrad, "Color", "TabActiveTop", function(_, t)
+        return ColorSequence.new(t.TabActiveTop, t.TabActiveBottom)
+    end)
+
+    local ActivePillStroke = Stroke(Window.Theme.TabActiveBorder, 1, 0.42)
+    ActivePillStroke.Parent = ActivePill
+    BindTheme(ActivePillStroke, "Color", "TabActiveBorder")
+
+    local NavList = Create("Frame", {
+        Name = "NavList",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        ZIndex = 2,
+        Parent = NavScroll,
+    }, {
+        Padding(4, 10, 8, 10),
+        Create("UIListLayout", {
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 2),
+        }),
+    })
+    Window.NavList = NavList
+    Window._NavOrder = 0
+
+    -- Smart Search: filters tabs & widgets, auto-expands matching collapsed folders,
+    -- hides empty sections, and restores folder states when cleared.
+    Track(SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        local q = string.lower(SearchBox.Text)
+        if q == "" then
+            for _, tab in ipairs(Window.Tabs) do tab.Button.Visible = true end
+            for _, item in ipairs(Window.SearchIndex) do
+                if item.Element and item.Element.Parent then item.Element.Visible = true end
+            end
+            for _, sec in ipairs(Window.AllSections) do
+                if sec.Card and sec.Card.Parent then sec.Card.Visible = true end
+                if Window._SavedFolderOpen and Window._SavedFolderOpen[sec] ~= nil then
+                    sec:SetOpen(Window._SavedFolderOpen[sec])
+                end
+            end
+            Window._SavedFolderOpen = nil
+        else
+            if not Window._SavedFolderOpen then
+                Window._SavedFolderOpen = {}
+                for _, sec in ipairs(Window.AllSections) do
+                    Window._SavedFolderOpen[sec] = sec:GetOpen()
+                end
+            end
+
+            local matchedTabs = {}
+            local matchedSections = {}
+            local visibleElements = {}
+
+            for _, item in ipairs(Window.SearchIndex) do
+                local hit = string.find(string.lower(item.Label), q, 1, true) ~= nil
+                if hit then
+                    visibleElements[item.Element] = true
+                    matchedTabs[item.Tab] = true
+                    for _, f in ipairs(item.Folders or {}) do
+                        matchedSections[f] = true
+                    end
+                end
+            end
+
+            for _, sec in ipairs(Window.AllSections) do
+                if sec.Title and sec.Title ~= "" and string.find(string.lower(sec.Title), q, 1, true) then
+                    matchedSections[sec] = true
+                    if sec.Tab then matchedTabs[sec.Tab] = true end
+                end
+            end
+
+            for _, item in ipairs(Window.SearchIndex) do
+                local tabHit = string.find(string.lower(item.Tab.Name), q, 1, true) ~= nil
+                local show = tabHit or (visibleElements[item.Element] == true)
+                if not show then
+                    for _, f in ipairs(item.Folders or {}) do
+                        if f.Title and f.Title ~= "" and string.find(string.lower(f.Title), q, 1, true) then
+                            show = true
+                            break
+                        end
+                    end
+                end
+                if item.Element and item.Element.Parent then item.Element.Visible = show end
+            end
+
+            for _, sec in ipairs(Window.AllSections) do
+                local tabHit = sec.Tab and (string.find(string.lower(sec.Tab.Name), q, 1, true) ~= nil)
+                local hasMatch = tabHit or (matchedSections[sec] == true)
+                if sec.Card and sec.Card.Parent then sec.Card.Visible = hasMatch end
+                if matchedSections[sec] and not sec:GetOpen() then
+                    sec:SetOpen(true)
+                end
+            end
+
+            for _, tab in ipairs(Window.Tabs) do
+                local tabHit = string.find(string.lower(tab.Name), q, 1, true) ~= nil
+                tab.Button.Visible = tabHit or (matchedTabs[tab] == true)
+            end
+        end
+
+        if Window.ActiveTab and Window.ActiveTab.Button.Visible then
+            task.defer(function()
+                Window:_MoveActivePill(Window.ActiveTab.Button, true)
+            end)
+        end
+    end))
+
+    -- Sidebar Footer
+    local SidebarFooter = Create("Frame", {
+        Name = "Footer",
+        AnchorPoint = Vector2.new(0, 1),
+        Position = UDim2.fromScale(0, 1),
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        Parent = Sidebar,
+    })
+
+    local VersionLabel = Create("TextLabel", {
+        Name = "VersionLabel",
+        Position = UDim2.fromOffset(18, 0),
+        Size = UDim2.new(0.5, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = version,
+        FontFace = Fonts.Medium,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextColor3 = Window.Theme.TextMuted,
+        Parent = SidebarFooter,
+    })
+    BindTheme(VersionLabel, "TextColor3", "TextMuted")
+
+    local function MakeFooterIconBtn(symbol, xOffset, tooltip, onClick)
+        local btn = Create("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, xOffset, 0.5, 0),
+            Size = UDim2.fromOffset(26, 26),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BackgroundTransparency = 1,
+            Text = symbol,
+            FontFace = Fonts.Medium,
+            TextSize = 14,
+            TextColor3 = Window.Theme.TextMuted,
+            AutoButtonColor = false,
+            Parent = SidebarFooter,
+        }, { Corner(7) })
+        BindTheme(btn, "TextColor3", "TextMuted")
+        Window:_AttachTooltip(btn, tooltip)
+
+        Track(btn.MouseEnter:Connect(function()
+            Tween(btn, 0.14, { BackgroundTransparency = 0.91, TextColor3 = Window.Theme.TextPrimary })
+        end))
+        Track(btn.MouseLeave:Connect(function()
+            Tween(btn, 0.14, { BackgroundTransparency = 1, TextColor3 = Window.Theme.TextMuted })
+        end))
+        Track(btn.MouseButton1Click:Connect(onClick))
+        return btn
+    end
+
+    -- ========================================================================
+    -- RIGHT OLED CONTENT CANVAS & OVERLAY LAYER
+    -- ========================================================================
+    local Canvas = Create("Frame", {
+        Name = "ContentCanvas",
+        Position = UDim2.new(0, sidebarW, 0, 9),
+        Size = UDim2.new(1, -(sidebarW + 9), 1, -18),
+        BackgroundColor3 = Window.Theme.CanvasBg,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = Shell,
+    }, { Corner(13) })
+    Window.Canvas = Canvas
+    BindTheme(Canvas, "BackgroundColor3", "CanvasBg")
+
+    local CanvasStroke = Stroke(Window.Theme.CanvasBorder, 1, 0.15)
+    CanvasStroke.Parent = Canvas
+    BindTheme(CanvasStroke, "Color", "CanvasBorder")
+
+    local OverlayLayer = Create("Frame", {
+        Name = "OverlayLayer",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 60,
+        Parent = Shell,
+    })
+    Window.OverlayLayer = OverlayLayer
+
+    -- Click-catcher behind open dropdowns so clicking anywhere outside closes them
+    local DropdownCatcher = Create("TextButton", {
+        Name = "DropdownCatcher",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        Visible = false,
+        ZIndex = 95,
+        Parent = OverlayLayer,
+    })
+    Window.DropdownCatcher = DropdownCatcher
+    Track(DropdownCatcher.MouseButton1Click:Connect(function()
+        Window:CloseDropdowns()
+    end))
+
+    MakeFooterIconBtn("◫", -40, "Collapse Sidebar", function() Window:ToggleSidebar() end)
+    MakeFooterIconBtn("⊘", -12, "Hide Menu (" .. Window.ToggleKey.Name .. ")", function() Window:SetVisible(false) end)
+
+    -- ========================================================================
+    -- FLOATING MOBILE / QUICK REOPEN BUTTON (Draggable)
+    -- ========================================================================
+    local MobileBtn = Create("TextButton", {
+        Name = "MobileToggle",
+        Position = UDim2.new(0, 18, 0.5, -22),
+        Size = UDim2.fromOffset(44, 44),
+        BackgroundColor3 = Window.Theme.ShellTop,
+        BackgroundTransparency = 0.08,
+        Text = "",
+        AutoButtonColor = false,
+        Visible = showMobile,
+        ZIndex = 95,
+        Parent = ScreenGui,
+    }, { PillCorner() })
+    Window.MobileButton = MobileBtn
+    BindTheme(MobileBtn, "BackgroundColor3", "ShellTop")
+    local mobStroke = Stroke(Window.Theme.ShellBorder, 1, 0.35)
+    mobStroke.Parent = MobileBtn
+    BindTheme(mobStroke, "Color", "ShellBorder")
+
+    if logoIcon then
+        local mIco, isImg = CreateIcon(logoIcon, 22, Window.Theme.TextPrimary, 96)
+        mIco.AnchorPoint = Vector2.new(0.5, 0.5)
+        mIco.Position = UDim2.fromScale(0.5, 0.5)
+        mIco.Parent = MobileBtn
+        BindTheme(mIco, isImg and "ImageColor3" or "TextColor3", "TextPrimary")
+    else
+        local mobStar = CreateStarburst(20, Window.Theme.TextPrimary, 0)
+        mobStar.AnchorPoint = Vector2.new(0.5, 0.5)
+        mobStar.Position = UDim2.fromScale(0.5, 0.5)
+        mobStar.Parent = MobileBtn
+    end
+
+    local mobDragging, mobMoved = false, false
+    local mobStartMouse, mobStartPos = Vector2.zero, UDim2.new()
+    Track(MobileBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            mobDragging = true
+            mobMoved = false
+            mobStartMouse = UserInputService:GetMouseLocation()
+            mobStartPos = MobileBtn.Position
+        end
+    end))
+    Track(UserInputService.InputChanged:Connect(function(input)
+        if mobDragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = UserInputService:GetMouseLocation() - mobStartMouse
+            if delta.Magnitude > 6 then
+                mobMoved = true
+                MobileBtn.Position = UDim2.new(
+                    mobStartPos.X.Scale, mobStartPos.X.Offset + delta.X,
+                    mobStartPos.Y.Scale, mobStartPos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end))
+    Track(UserInputService.InputEnded:Connect(function(input)
+        if mobDragging and (input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            mobDragging = false
+            if not mobMoved then Window:SetVisible(not Window.Visible) end
+        end
+    end))
+
+    -- ========================================================================
+    -- BOTTOM-RIGHT RESIZE GRIP ('//')
+    -- ========================================================================
+    local ResizeGrip = Create("TextButton", {
+        Name = "ResizeGrip",
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -3, 1, -3),
+        Size = UDim2.fromOffset(22, 22),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 45,
+        Parent = Shell,
+    })
+    for i = 0, 1 do
+        local slash = Create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(12 + i * 4, 12 + i * 4),
+            Size = UDim2.fromOffset(10 - i * 4, 1.5),
+            Rotation = -45,
+            BackgroundColor3 = Window.Theme.TextMuted,
+            BackgroundTransparency = 0.35,
+            BorderSizePixel = 0,
+            Parent = ResizeGrip,
+        }, { PillCorner() })
+        BindTheme(slash, "BackgroundColor3", "TextMuted")
+    end
+
+    -- ========================================================================
+    -- SILKY INERTIAL DRAG, RESIZE & VIEWPORT-CLAMPED TOOLTIP TRACKING
+    -- ========================================================================
+    local dragging, dragOffset, targetPos = false, Vector2.zero, nil
+    local resizing, resizeStartMouse, resizeStartSize, targetSize = false, Vector2.zero, startSize, startSize
+
+    local function BeginDrag(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            Window:CloseDropdowns()
+            dragging = true
+            local mousePos = UserInputService:GetMouseLocation()
+            local absPos = Root.AbsolutePosition + (Root.AbsoluteSize * 0.5)
+            dragOffset = absPos - mousePos
+            targetPos = absPos
+            Root.Position = UDim2.fromOffset(absPos.X, absPos.Y)
+        end
+    end
+
+    Track(BrandHeader.InputBegan:Connect(BeginDrag))
+    Track(SidebarFooter.InputBegan:Connect(BeginDrag))
+    Track(Shell.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            local mouse = UserInputService:GetMouseLocation()
+            if mouse.Y - Shell.AbsolutePosition.Y <= 22 then BeginDrag(input) end
+        end
+    end))
+
+    Track(ResizeGrip.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            Window:CloseDropdowns()
+            resizing = true
+            resizeStartMouse = UserInputService:GetMouseLocation()
+            resizeStartSize = Vector2.new(Root.Size.X.Offset, Root.Size.Y.Offset)
+            targetSize = resizeStartSize
+        end
+    end))
+
+    Track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+            resizing = false
+        end
+    end))
+
+    Track(RunService.RenderStepped:Connect(function(dt)
+        local alpha = 1 - math.exp(-18 * dt)
+        local mouse = UserInputService:GetMouseLocation()
+
+        if TooltipFrame.Visible then
+            if not Window.Visible then
+                TooltipFrame.Visible = false
+            else
+                local vp = ScreenGui.AbsoluteSize
+                local ttSz = TooltipFrame.AbsoluteSize
+                local tx = mouse.X + 14
+                local ty = mouse.Y + 14
+                if vp.X > 0 and tx + ttSz.X > vp.X - 8 then
+                    tx = math.max(8, mouse.X - ttSz.X - 12)
+                end
+                if vp.Y > 0 and ty + ttSz.Y > vp.Y - 8 then
+                    ty = math.max(8, mouse.Y - ttSz.Y - 12)
+                end
+                TooltipFrame.Position = UDim2.fromOffset(tx, ty)
+            end
+        end
+
+        if dragging and targetPos then
+            targetPos = mouse + dragOffset
+            local curX = Root.Position.X.Offset
+            local curY = Root.Position.Y.Offset
+            Root.Position = UDim2.fromOffset(
+                curX + (targetPos.X - curX) * alpha,
+                curY + (targetPos.Y - curY) * alpha
+            )
+        end
+
+        if resizing then
+            local delta = mouse - resizeStartMouse
+            local s = math.max(Window.ScaleValue, 0.5)
+            targetSize = Vector2.new(
+                math.clamp(resizeStartSize.X + delta.X / s, minSize.X, maxSize.X),
+                math.clamp(resizeStartSize.Y + delta.Y / s, minSize.Y, maxSize.Y)
+            )
+            local curW = Root.Size.X.Offset
+            local curH = Root.Size.Y.Offset
+            Root.Size = UDim2.fromOffset(
+                curW + (targetSize.X - curW) * alpha,
+                curH + (targetSize.Y - curH) * alpha
+            )
+        end
+    end))
+
+    -- ========================================================================
+    -- KEYBOARD SHORTCUTS (Toggle UI & Ctrl+F Search — respects Keybind capture)
+    -- ========================================================================
+    Track(UserInputService.InputBegan:Connect(function(input, gp)
+        if gp or Window._ListeningKeybind then return end
+        if Window.ToggleKey and input.KeyCode == Window.ToggleKey then
+            Window:SetVisible(not Window.Visible)
+        elseif input.KeyCode == Enum.KeyCode.F
+            and (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+                or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)) then
+            if Window.Visible then
+                if Window.SidebarCollapsed then Window:ToggleSidebar() end
+                SearchBox:CaptureFocus()
+            end
+        end
+    end))
+
+    -- ========================================================================
+    -- TOAST NOTIFICATION CONTAINER
+    -- ========================================================================
+    local ToastHolder = Create("Frame", {
+        Name = "ToastHolder",
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -20, 1, -20),
+        Size = UDim2.new(0, 300, 1, -40),
+        BackgroundTransparency = 1,
+        ZIndex = 100,
+        Parent = ScreenGui,
+    }, {
+        Create("UIListLayout", {
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            VerticalAlignment = Enum.VerticalAlignment.Bottom,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            Padding = UDim.new(0, 8),
+        }),
+    })
+    Window.ToastHolder = ToastHolder
+
+    Tween(UIScale, 0.34, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    return Window
+end
+
+-- ============================================================================
+-- WINDOW METHODS
+-- ============================================================================
+function SableUI:SetVisible(state)
+    self.Visible = state
+    self:CloseDropdowns()
+    self:_HideTooltip()
+    if state then
+        self.Root.Visible = true
+        self.UIScale.Scale = self.ScaleValue * 0.94
+        Tween(self.UIScale, 0.28, { Scale = self.ScaleValue }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    else
+        local t = Tween(self.UIScale, 0.18, { Scale = self.ScaleValue * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        t.Completed:Once(function()
+            if not self.Visible and self.Root then self.Root.Visible = false end
+        end)
+    end
+end
+
+function SableUI:SetToggleKey(keyCode) self.ToggleKey = keyCode end
+
+function SableUI:SetMobileButton(state)
+    if self.MobileButton then self.MobileButton.Visible = state == true end
+end
+
+function SableUI:ToggleSidebar()
+    self.SidebarCollapsed = not self.SidebarCollapsed
+    local targetW = self.SidebarCollapsed and 58 or self.SidebarWidth
+    Tween(self.Sidebar, 0.28, { Size = UDim2.new(0, targetW, 1, 0) })
+    Tween(self.Canvas, 0.28, {
+        Position = UDim2.new(0, targetW, 0, 9),
+        Size = UDim2.new(1, -(targetW + 9), 1, -18),
+    })
+    self.Sidebar.SearchWrap.Visible = not self.SidebarCollapsed
+    self.Sidebar.BrandHeader.Title.Visible = not self.SidebarCollapsed
+    self.Sidebar.Footer.VersionLabel.Visible = not self.SidebarCollapsed
+    for _, tab in ipairs(self.Tabs) do tab.Label.Visible = not self.SidebarCollapsed end
+    for _, child in ipairs(self.NavList:GetChildren()) do
+        if child.Name == "CategoryLabel" then child.Visible = not self.SidebarCollapsed end
+    end
+    task.delay(0.29, function()
+        if self.ActiveTab and self.ActiveTab.Button and self.ActiveTab.Button.Visible then
+            self:_MoveActivePill(self.ActiveTab.Button, true)
+        end
+    end)
+end
+
+function SableUI:SetScale(scaleFloat)
+    self.ScaleValue = math.clamp(scaleFloat, 0.7, 1.25)
+    if self.Visible then Tween(self.UIScale, 0.2, { Scale = self.ScaleValue }) end
+end
+
+function SableUI:SetTheme(themeName)
+    local nextTheme = Themes[themeName]
+    if not nextTheme then return end
+    self.ThemeName = themeName
+    self.Theme = nextTheme
+    for _, b in ipairs(self.ThemeBindings) do
+        if b.Object and b.Object.Parent then
+            local val = nextTheme[b.Key]
+            if b.Transform then val = b.Transform(val, nextTheme) end
+            if typeof(val) == "Color3" then
+                Tween(b.Object, 0.22, { [b.Prop] = val })
+            else
+                b.Object[b.Prop] = val
+            end
+        end
+    end
+    for _, fn in ipairs(self.ThemeCallbacks) do
+        pcall(fn, nextTheme)
+    end
+end
+
+function SableUI:CloseDropdowns()
+    if self.DropdownCatcher then self.DropdownCatcher.Visible = false end
+    for _, closeFn in ipairs(self.OpenDropdowns) do pcall(closeFn) end
+    table.clear(self.OpenDropdowns)
+end
+
+function SableUI:Notify(cfg)
+    cfg = cfg or {}
+    local title    = cfg.Title or "Notification"
+    local desc     = cfg.Description or cfg.Text or ""
+    local duration = cfg.Duration or 3.2
+
+    local toast = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = self.Theme.CardBgElevated,
+        BackgroundTransparency = 0.06,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 101,
+        Parent = self.ToastHolder,
+    }, {
+        Corner(14),
+        Stroke(self.Theme.ShellBorder, 1, 0.42),
+        Padding(11, 14, 11, 14),
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }),
+    })
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 16), BackgroundTransparency = 1, Text = title,
+        FontFace = Fonts.SemiBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+        TextColor3 = self.Theme.TextPrimary, ZIndex = 102, Parent = toast,
+    })
+
+    if desc ~= "" then
+        Create("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Text = desc, TextWrapped = true,
+            FontFace = Fonts.Regular, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+            TextColor3 = self.Theme.TextSecondary, ZIndex = 102, Parent = toast,
+        })
+    end
+
+    local scale = Create("UIScale", { Scale = 0.9, Parent = toast })
+    Tween(scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+    task.delay(duration, function()
+        if toast and toast.Parent then
+            local t = Tween(scale, 0.2, { Scale = 0.88 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Tween(toast, 0.2, { BackgroundTransparency = 1 })
+            t.Completed:Once(function() if toast then toast:Destroy() end end)
+        end
+    end)
+end
+
+-- ============================================================================
+-- TOGGLEABLE IN-GAME STATUS WIDGET OVERLAY (Draggable Frosted HUD)
+-- ============================================================================
+function SableUI:CreateStatusWidget(cfg)
+    local Window = self
+    cfg = cfg or {}
+    local widget = Create("Frame", {
+        Name = "StatusWidget",
+        Position = cfg.Position or UDim2.new(1, -236, 0, 18),
+        Size = UDim2.new(0, 216, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Window.Theme.CardBgElevated,
+        BackgroundTransparency = 0.1,
+        Visible = cfg.Visible == true,
+        ZIndex = 85,
+        Parent = Window.ScreenGui,
+    }, {
+        Corner(14),
+        Padding(11, 14, 11, 14),
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }),
+    })
+    Window._BindTheme(widget, "BackgroundColor3", "CardBgElevated")
+    local st = Stroke(Window.Theme.ShellBorder, 1, 0.4)
+    st.Parent = widget
+    Window._BindTheme(st, "Color", "ShellBorder")
+
+    local headerRow = Create("Frame", {
+        LayoutOrder = 0, Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1, Parent = widget,
+    })
+    local dot = Create("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.fromOffset(7, 7), BackgroundColor3 = Color3.fromRGB(74, 222, 128),
+        BorderSizePixel = 0, Parent = headerRow,
+    }, { PillCorner() })
+
+    local titleLbl = Create("TextLabel", {
+        Position = UDim2.fromOffset(13, 0), Size = UDim2.new(1, -13, 1, 0),
+        BackgroundTransparency = 1, Text = cfg.Title or "Sable Status",
+        FontFace = Fonts.SemiBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+        TextColor3 = Window.Theme.TextPrimary, Parent = headerRow,
+    })
+    Window._BindTheme(titleLbl, "TextColor3", "TextPrimary")
+
+    local wDrag, wStart, wPos = false, Vector2.zero, widget.Position
+    Window._Track(widget.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            wDrag = true
+            wStart = UserInputService:GetMouseLocation()
+            wPos = widget.Position
+        end
+    end))
+    Window._Track(UserInputService.InputChanged:Connect(function(input)
+        if wDrag and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = UserInputService:GetMouseLocation() - wStart
+            widget.Position = UDim2.new(wPos.X.Scale, wPos.X.Offset + d.X, wPos.Y.Scale, wPos.Y.Offset + d.Y)
+        end
+    end))
+    Window._Track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            wDrag = false
+        end
+    end))
+
+    local lines, lineOrder = {}, 0
+    local api = { Frame = widget }
+    function api:SetVisible(v) widget.Visible = v == true end
+    function api:SetTitle(t) titleLbl.Text = tostring(t) end
+    function api:SetDotColor(c) dot.BackgroundColor3 = c end
+    function api:SetLine(key, label, value)
+        local entry = lines[key]
+        if not entry then
+            lineOrder += 1
+            local row = Create("Frame", {
+                LayoutOrder = lineOrder, Size = UDim2.new(1, 0, 0, 16),
+                BackgroundTransparency = 1, Parent = widget,
+            })
+            local l = Create("TextLabel", {
+                Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1,
+                Text = tostring(label), FontFace = Fonts.Regular, TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextMuted, Parent = row,
+            })
+            Window._BindTheme(l, "TextColor3", "TextMuted")
+            local v = Create("TextLabel", {
+                AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+                Size = UDim2.new(0.45, 0, 1, 0), BackgroundTransparency = 1,
+                Text = tostring(value), FontFace = Fonts.SemiBold, TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Window.Theme.TextPrimary, Parent = row,
+            })
+            Window._BindTheme(v, "TextColor3", "TextPrimary")
+            lines[key] = { Row = row, Label = l, Value = v }
+        else
+            entry.Label.Text = tostring(label)
+            entry.Value.Text = tostring(value)
+        end
+    end
+
+    table.insert(Window.StatusWidgets, widget)
+    return api
+end
+
+function SableUI:Destroy()
+    if self.Destroyed then return end
+    self.Destroyed = true
+    self:CloseDropdowns()
+    self:_HideTooltip()
+    for _, conn in ipairs(self.Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self.Connections)
+    if self.ScreenGui then
+        local t = Tween(self.UIScale, 0.18, { Scale = 0.9 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        t.Completed:Once(function()
+            if self.ScreenGui then self.ScreenGui:Destroy() end
+        end)
+    end
+end
+SableUI.Unload  = SableUI.Destroy
+SableUI.Cleanup = SableUI.Destroy
+
+-- ============================================================================
+-- MODALS (AddModal, AddBeeModal, AddAmuletModal — Fully Theme-Bound)
+-- ============================================================================
+function SableUI:AddModal(cfg)
+    local Window = self
+    cfg = cfg or {}
+    local backdrop = Create("TextButton", {
+        Name = "ModalBackdrop",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        Visible = false,
+        ZIndex = 90,
+        Parent = Window.OverlayLayer,
+    })
+
+    local dialog = Create("Frame", {
+        Name = "ModalDialog",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = cfg.Size or UDim2.fromOffset(420, 0),
+        AutomaticSize = cfg.Size and Enum.AutomaticSize.None or Enum.AutomaticSize.Y,
+        BackgroundColor3 = Window.Theme.CardBgElevated,
+        BorderSizePixel = 0,
+        Active = true,
+        ZIndex = 91,
+        Parent = backdrop,
+    }, {
+        Corner(16),
+        Padding(18, 20, 18, 20),
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12) }),
+    })
+    Window._BindTheme(dialog, "BackgroundColor3", "CardBgElevated")
+    local dStroke = Stroke(Window.Theme.ShellBorder, 1, 0.3)
+    dStroke.Parent = dialog
+    Window._BindTheme(dStroke, "Color", "ShellBorder")
+
+    local dScale = Create("UIScale", { Scale = 0.92, Parent = dialog })
+
+    local headRow = Create("Frame", {
+        LayoutOrder = 0, Size = UDim2.new(1, 0, 0, 24),
+        BackgroundTransparency = 1, ZIndex = 92, Parent = dialog,
+    })
+    local titleLbl = Create("TextLabel", {
+        Size = UDim2.new(1, -28, 1, 0), BackgroundTransparency = 1,
+        Text = cfg.Title or "Modal", FontFace = Fonts.SemiBold, TextSize = 15,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextPrimary,
+        ZIndex = 92, Parent = headRow,
+    })
+    Window._BindTheme(titleLbl, "TextColor3", "TextPrimary")
+
+    local closeBtn = Create("TextButton", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.fromOffset(24, 24), BackgroundColor3 = Window.Theme.PillBg,
+        Text = "✕", FontFace = Fonts.Medium, TextSize = 12,
+        TextColor3 = Window.Theme.TextSecondary, AutoButtonColor = false, ZIndex = 93, Parent = headRow,
+    }, { PillCorner() })
+    Window._BindTheme(closeBtn, "BackgroundColor3", "PillBg")
+    Window._BindTheme(closeBtn, "TextColor3", "TextSecondary")
+
+    if cfg.Description and cfg.Description ~= "" then
+        local descLbl = Create("TextLabel", {
+            LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Text = cfg.Description, TextWrapped = true,
+            FontFace = Fonts.Regular, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+            TextColor3 = Window.Theme.TextSecondary, ZIndex = 92, Parent = dialog,
+        })
+        Window._BindTheme(descLbl, "TextColor3", "TextSecondary")
+    end
+
+    local contentFrame = Create("Frame", {
+        LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, ZIndex = 92, Parent = dialog,
+    }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }) })
+
+    local modalInput = nil
+    if cfg.TextBox then
+        local boxWrap = Create("Frame", {
+            LayoutOrder = 1, Size = UDim2.new(1, 0, 0, cfg.MultiLine and 86 or 34),
+            BackgroundColor3 = Window.Theme.InputBg, ClipsDescendants = true, ZIndex = 92, Parent = contentFrame,
+        }, { Corner(10), Padding(6, 10, 6, 10) })
+        Window._BindTheme(boxWrap, "BackgroundColor3", "InputBg")
+        local mStroke = Stroke(Window.Theme.InputBorder, 1, 0.3)
+        mStroke.Parent = boxWrap
+        Window._BindTheme(mStroke, "Color", "InputBorder")
+
+        modalInput = Create("TextBox", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+            Text = cfg.DefaultText or "", PlaceholderText = cfg.Placeholder or "Paste text or JSON...",
+            PlaceholderColor3 = Window.Theme.TextMuted, TextColor3 = Window.Theme.TextPrimary,
+            FontFace = Fonts.Regular, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = cfg.MultiLine and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center,
+            MultiLine = cfg.MultiLine == true, TextWrapped = cfg.MultiLine == true,
+            ClipsDescendants = true, ClearTextOnFocus = false, ZIndex = 93, Parent = boxWrap,
+        })
+        Window._BindTheme(modalInput, "TextColor3", "TextPrimary")
+        Window._BindTheme(modalInput, "PlaceholderColor3", "TextMuted")
+    end
+
+    local btnRow = Create("Frame", {
+        LayoutOrder = 10, Size = UDim2.new(1, 0, 0, 32),
+        BackgroundTransparency = 1, ZIndex = 92, Parent = dialog,
+    }, {
+        Create("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 8),
+        }),
+    })
+
+    local modal = { Backdrop = backdrop, Dialog = dialog, Content = contentFrame, Input = modalInput }
+    -- Attach full widget builders to modal so callers can build custom modal forms easily
+    AttachWidgets(Window, nil, modal, contentFrame, {}, 92)
+
+    function modal:Open()
+        Window:CloseDropdowns()
+        Window:_HideTooltip()
+        backdrop.Visible = true
+        backdrop.BackgroundTransparency = 1
+        dScale.Scale = 0.92
+        Tween(backdrop, 0.2, { BackgroundTransparency = 0.42 })
+        Tween(dScale, 0.26, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    end
+
+    function modal:Close()
+        Window:CloseDropdowns()
+        Window:_HideTooltip()
+        Tween(backdrop, 0.16, { BackgroundTransparency = 1 })
+        local t = Tween(dScale, 0.16, { Scale = 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        t.Completed:Once(function() backdrop.Visible = false end)
+    end
+
+    function modal:SetTitle(t) titleLbl.Text = tostring(t) end
+    function modal:GetText() return modalInput and modalInput.Text or "" end
+    function modal:SetText(t) if modalInput then modalInput.Text = tostring(t) end end
+
+    for _, bCfg in ipairs(cfg.Buttons or {}) do
+        local isPrimary = bCfg.Style == "Primary"
+        local isDanger  = bCfg.Style == "Danger"
+        local bgKey = isPrimary and "PrimaryBtnBg" or (isDanger and "DangerBg" or "PillBg")
+        local fgKey = isPrimary and "PrimaryBtnText" or "TextPrimary"
+
+        local b = Create("TextButton", {
+            Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = Window.Theme[bgKey],
+            Text = bCfg.Text or "OK", FontFace = Fonts.SemiBold, TextSize = 12,
+            TextColor3 = isDanger and Color3.fromRGB(255, 255, 255) or Window.Theme[fgKey],
+            AutoButtonColor = false, ZIndex = 93, Parent = btnRow,
+        }, { PillCorner(), Padding(0, 14, 0, 14) })
+        Window._BindTheme(b, "BackgroundColor3", bgKey)
+        if not isDanger then Window._BindTheme(b, "TextColor3", fgKey) end
+
+        Window._Track(b.MouseButton1Click:Connect(function()
+            if bCfg.Callback then task.spawn(bCfg.Callback, modal) end
+            if bCfg.CloseOnClick ~= false then modal:Close() end
+        end))
+    end
+
+    Window._Track(closeBtn.MouseButton1Click:Connect(function() modal:Close() end))
+    Window._Track(backdrop.MouseButton1Click:Connect(function()
+        if cfg.CloseOnBackdrop ~= false then modal:Close() end
+    end))
+
+    return modal
+end
+
+function SableUI:AddBeeModal(cfg)
+    local Window = self
+    cfg = cfg or {}
+    local bees = cfg.Bees or DefaultBSSBees
+    local multi = cfg.Multi ~= false
+    local selected = {}
+    for k, v in pairs(cfg.Default or {}) do
+        if type(k) == "number" then selected[v] = true elseif v then selected[k] = true end
+    end
+
+    local activeFilter = "All"
+    local modal
+    modal = Window:AddModal({
+        Title = cfg.Title or "Select Bees",
+        Size = cfg.Size or UDim2.fromOffset(470, 456),
+        Buttons = {
+            { Text = "Clear", Style = "Secondary", CloseOnClick = false, Callback = function()
+                table.clear(selected)
+                if modal._Refresh then modal._Refresh() end
+            end },
+            { Text = "Apply", Style = "Primary", Callback = function()
+                if cfg.Callback then
+                    local list = {}
+                    for k, v in pairs(selected) do
+                        if v then table.insert(list, k) end
+                    end
+                    table.sort(list)
+                    task.spawn(cfg.Callback, list, selected)
+                end
+            end },
+        },
+    })
+
+    local searchWrap = Create("Frame", {
+        LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32),
+        BackgroundColor3 = Window.Theme.InputBg, ClipsDescendants = true, ZIndex = 92, Parent = modal.Content,
+    }, { PillCorner(), Padding(0, 12, 0, 12) })
+    Window._BindTheme(searchWrap, "BackgroundColor3", "InputBg")
+    local sStroke = Stroke(Window.Theme.InputBorder, 1, 0.35)
+    sStroke.Parent = searchWrap
+    Window._BindTheme(sStroke, "Color", "InputBorder")
+
+    local sBox = Create("TextBox", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "",
+        PlaceholderText = "Search bee name...", PlaceholderColor3 = Window.Theme.TextMuted,
+        TextColor3 = Window.Theme.TextPrimary, FontFace = Fonts.Medium, TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left, ClipsDescendants = true,
+        ClearTextOnFocus = false, ZIndex = 93, Parent = searchWrap,
+    })
+    Window._BindTheme(sBox, "TextColor3", "TextPrimary")
+    Window._BindTheme(sBox, "PlaceholderColor3", "TextMuted")
+
+    local filterRow = Create("Frame", {
+        LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26),
+        BackgroundTransparency = 1, ZIndex = 92, Parent = modal.Content,
+    }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }) })
+
+    local filterBtns = {}
+    local function SyncFilterBtns()
+        for k, btn in pairs(filterBtns) do
+            local isOn = (k == activeFilter)
+            btn.BackgroundColor3 = isOn and Window.Theme.PrimaryBtnBg or Window.Theme.PillBg
+            btn.TextColor3 = isOn and Window.Theme.PrimaryBtnText or Window.Theme.TextSecondary
+        end
+    end
+
+    for _, fName in ipairs({ "All", "Blue", "Red", "Colorless", "Mythic", "Event" }) do
+        local fb = Create("TextButton", {
+            Size = UDim2.new(0, 0, 0, 24), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = fName == "All" and Window.Theme.PrimaryBtnBg or Window.Theme.PillBg,
+            Text = fName, FontFace = Fonts.Medium, TextSize = 11,
+            TextColor3 = fName == "All" and Window.Theme.PrimaryBtnText or Window.Theme.TextSecondary,
+            AutoButtonColor = false, ZIndex = 93, Parent = filterRow,
+        }, { PillCorner(), Padding(0, 10, 0, 10) })
+        filterBtns[fName] = fb
+        Window._Track(fb.MouseButton1Click:Connect(function()
+            activeFilter = fName
+            SyncFilterBtns()
+            modal._Refresh()
+        end))
+    end
+
+    local beeScroll = Create("ScrollingFrame", {
+        LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 250),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+        ZIndex = 92, Parent = modal.Content,
+    }, { Create("UIGridLayout", { CellSize = UDim2.new(0.5, -5, 0, 32), CellPadding = UDim2.fromOffset(8, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
+
+    local beeButtons = {}
+    for _, bee in ipairs(bees) do
+        local bName   = type(bee) == "table" and bee.Name or tostring(bee)
+        local bColor  = type(bee) == "table" and bee.Color or "Colorless"
+        local bRarity = type(bee) == "table" and bee.Rarity or "Common"
+
+        local btn = Create("TextButton", {
+            BackgroundColor3 = Window.Theme.PillBg, Text = "", AutoButtonColor = false, ZIndex = 93, Parent = beeScroll,
+        }, { Corner(10), Padding(0, 10, 0, 10) })
+        local bStroke = Stroke(Window.Theme.PillBorder, 1, 0.4)
+        bStroke.Parent = btn
+        Window._BindTheme(bStroke, "Color", "PillBorder")
+
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(1, -18, 1, 0), BackgroundTransparency = 1, Text = bName,
+            FontFace = Fonts.Medium, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = 94, Parent = btn,
+        })
+        local check = Create("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Text = "✓",
+            FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Window.Theme.PrimaryBtnText,
+            Visible = false, ZIndex = 94, Parent = btn,
+        })
+
+        Window._Track(btn.MouseButton1Click:Connect(function()
+            if not multi then table.clear(selected) end
+            selected[bName] = not selected[bName] or nil
+            modal._Refresh()
+        end))
+
+        table.insert(beeButtons, { Name = bName, Color = bColor, Rarity = bRarity, Button = btn, Label = lbl, Check = check })
+    end
+
+    function modal._Refresh()
+        local q = string.lower(sBox.Text)
+        for _, item in ipairs(beeButtons) do
+            local matchFilter = (activeFilter == "All") or (item.Color == activeFilter) or (item.Rarity == activeFilter)
+            local matchSearch = (q == "") or (string.find(string.lower(item.Name), q, 1, true) ~= nil)
+            item.Button.Visible = matchFilter and matchSearch
+            local isSel = selected[item.Name] == true
+            item.Button.BackgroundColor3 = isSel and Window.Theme.PrimaryBtnBg or Window.Theme.PillBg
+            item.Label.TextColor3 = isSel and Window.Theme.PrimaryBtnText or Window.Theme.TextPrimary
+            item.Check.TextColor3 = Window.Theme.PrimaryBtnText
+            item.Check.Visible = isSel
+        end
+    end
+
+    Window._OnThemeChanged(function()
+        SyncFilterBtns()
+        modal._Refresh()
+    end)
+
+    Window._Track(sBox:GetPropertyChangedSignal("Text"):Connect(function() modal._Refresh() end))
+
+    function modal:GetSelected()
+        local list = {}
+        for k, v in pairs(selected) do
+            if v then table.insert(list, k) end
+        end
+        table.sort(list)
+        return list
+    end
+
+    function modal:SetSelected(tbl)
+        table.clear(selected)
+        for k, v in pairs(tbl or {}) do
+            if type(k) == "number" then selected[v] = true elseif v then selected[k] = true end
+        end
+        modal._Refresh()
+    end
+
+    modal._Refresh()
+    return modal
+end
+
+function SableUI:AddAmuletModal(cfg)
+    local Window = self
+    cfg = cfg or {}
+    local slots    = cfg.Slots or { "Supreme Star", "Moon", "Ant", "Stick Bug", "King Beetle", "Shell", "Cog" }
+    local passives = cfg.Passives or { "Pop Star", "Star Shower", "Scorching Star", "Gummy Star", "Guiding Star", "Star Saw" }
+    local passiveSlotSet = {}
+    for _, s in ipairs(cfg.PassiveSlots or { "Supreme Star", "Diamond Star" }) do
+        passiveSlotSet[s] = true
+    end
+
+    local state = {
+        Slot     = cfg.DefaultSlot or slots[1],
+        Passive1 = cfg.Passive1 or "Pop Star",
+        Passive2 = cfg.Passive2 or "Star Shower",
+        Stats    = cfg.Stats or {
+            "x2.5 Capacity",
+            "+64% Blue Pollen",
+            "+1.21x Convert Rate",
+            "+7% Crit Chance",
+            "+5% Bee Ability Rate",
+        },
+    }
+
+    local modal = Window:AddModal({
+        Title = cfg.Title or "Amulet Setup",
+        Size = cfg.Size or UDim2.fromOffset(450, 410),
+        Buttons = {
+            { Text = "Close", Style = "Secondary" },
+            { Text = "Save", Style = "Primary", Callback = function()
+                if cfg.Callback then task.spawn(cfg.Callback, state) end
+            end },
+        },
+    })
+
+    local slotRow = Create("ScrollingFrame", {
+        LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.X,
+        CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 92, Parent = modal.Content,
+    }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }) })
+
+    local passRow = nil
+    local slotBtns = {}
+    local function SyncSlots()
+        for k, btn in pairs(slotBtns) do
+            local on = (k == state.Slot)
+            btn.BackgroundColor3 = on and Window.Theme.PrimaryBtnBg or Window.Theme.PillBg
+            btn.TextColor3 = on and Window.Theme.PrimaryBtnText or Window.Theme.TextSecondary
+        end
+        if passRow then
+            passRow.Visible = passiveSlotSet[state.Slot] == true
+        end
+    end
+
+    for _, sName in ipairs(slots) do
+        local b = Create("TextButton", {
+            Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = sName == state.Slot and Window.Theme.PrimaryBtnBg or Window.Theme.PillBg,
+            Text = sName, FontFace = Fonts.Medium, TextSize = 11,
+            TextColor3 = sName == state.Slot and Window.Theme.PrimaryBtnText or Window.Theme.TextSecondary,
+            AutoButtonColor = false, ZIndex = 93, Parent = slotRow,
+        }, { PillCorner(), Padding(0, 11, 0, 11) })
+        slotBtns[sName] = b
+        Window._Track(b.MouseButton1Click:Connect(function()
+            state.Slot = sName
+            SyncSlots()
+            if cfg.OnSlotChanged then task.spawn(cfg.OnSlotChanged, sName, modal) end
+        end))
+    end
+
+    local statsCard = Create("ScrollingFrame", {
+        LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 172),
+        BackgroundColor3 = Window.Theme.InputBg, BorderSizePixel = 0,
+        ScrollBarThickness = 2, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 92, Parent = modal.Content,
+    }, {
+        Corner(12), Padding(12, 14, 12, 14),
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }),
+    })
+    Window._BindTheme(statsCard, "BackgroundColor3", "InputBg")
+    local scStroke = Stroke(Window.Theme.InputBorder, 1, 0.35)
+    scStroke.Parent = statsCard
+    Window._BindTheme(scStroke, "Color", "InputBorder")
+
+    local statConns = {}
+    local function RenderStats()
+        for _, c in ipairs(statConns) do pcall(function() c:Disconnect() end) end
+        table.clear(statConns)
+        for _, ch in ipairs(statsCard:GetChildren()) do
+            if ch:IsA("GuiObject") then ch:Destroy() end
+        end
+        for idx, entry in ipairs(state.Stats) do
+            if type(entry) == "table" then
+                -- Editable stat condition row: { Name = "Blue Pollen", Min = 50, Enabled = true, Suffix = "%" }
+                local r = Create("Frame", {
+                    LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 26),
+                    BackgroundTransparency = 1, ZIndex = 93, Parent = statsCard,
+                })
+                local chkBtn = Create("TextButton", {
+                    AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+                    Size = UDim2.fromOffset(20, 20),
+                    BackgroundColor3 = entry.Enabled and Window.Theme.ToggleOn or Window.Theme.PillBg,
+                    Text = entry.Enabled and "✓" or "", FontFace = Fonts.SemiBold, TextSize = 11,
+                    TextColor3 = Window.Theme.ToggleKnobOn, AutoButtonColor = false, ZIndex = 94, Parent = r,
+                }, { Corner(6) })
+                table.insert(statConns, chkBtn.MouseButton1Click:Connect(function()
+                    entry.Enabled = not entry.Enabled
+                    chkBtn.BackgroundColor3 = entry.Enabled and Window.Theme.ToggleOn or Window.Theme.PillBg
+                    chkBtn.Text = entry.Enabled and "✓" or ""
+                end))
+
+                Create("TextLabel", {
+                    Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -110, 1, 0),
+                    BackgroundTransparency = 1, Text = tostring(entry.Name or "Stat"),
+                    FontFace = Fonts.Medium, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextColor3 = Window.Theme.TextPrimary, ZIndex = 94, Parent = r,
+                })
+
+                local minWrap = Create("Frame", {
+                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+                    Size = UDim2.fromOffset(74, 24), BackgroundColor3 = Window.Theme.CardBg,
+                    ClipsDescendants = true, ZIndex = 94, Parent = r,
+                }, { PillCorner(), Stroke(Window.Theme.PillBorder, 1, 0.35), Padding(0, 8, 0, 8) })
+                local minBox = Create("TextBox", {
+                    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                    Text = tostring(entry.Min or 0), PlaceholderText = "Min",
+                    TextColor3 = Window.Theme.TextPrimary, PlaceholderColor3 = Window.Theme.TextMuted,
+                    FontFace = Fonts.Medium, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center,
+                    ClearTextOnFocus = false, ClipsDescendants = true, ZIndex = 95, Parent = minWrap,
+                })
+                table.insert(statConns, minBox.FocusLost:Connect(function()
+                    local clean = minBox.Text:gsub("[^%d%.%-]", "")
+                    entry.Min = tonumber(clean) or 0
+                    minBox.Text = tostring(entry.Min)
+                end))
+            else
+                Create("TextLabel", {
+                    LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1,
+                    Text = "•  " .. tostring(entry), FontFace = Fonts.Medium, TextSize = 12,
+                    TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextPrimary,
+                    ZIndex = 93, Parent = statsCard,
+                })
+            end
+        end
+    end
+    RenderStats()
+
+    passRow = Create("Frame", {
+        LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 32),
+        BackgroundTransparency = 1, Visible = passiveSlotSet[state.Slot] == true,
+        ZIndex = 92, Parent = modal.Content,
+    }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8) }) })
+
+    local function MakePassiveCycler(key, prefix)
+        local idx = table.find(passives, state[key]) or 1
+        local b = Create("TextButton", {
+            Size = UDim2.new(0.5, -4, 0, 30), BackgroundColor3 = Window.Theme.PillBg,
+            Text = prefix .. ": " .. state[key], FontFace = Fonts.Medium, TextSize = 11,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = Window.Theme.TextPrimary, AutoButtonColor = false, ZIndex = 93, Parent = passRow,
+        }, { PillCorner() })
+        Window._BindTheme(b, "BackgroundColor3", "PillBg")
+        Window._BindTheme(b, "TextColor3", "TextPrimary")
+        local ps = Stroke(Window.Theme.PillBorder, 1, 0.35)
+        ps.Parent = b
+        Window._BindTheme(ps, "Color", "PillBorder")
+
+        Window._Track(b.MouseButton1Click:Connect(function()
+            idx = (idx % #passives) + 1
+            state[key] = passives[idx]
+            b.Text = prefix .. ": " .. state[key]
+        end))
+    end
+    MakePassiveCycler("Passive1", "Passive 1")
+    MakePassiveCycler("Passive2", "Passive 2")
+
+    Window._OnThemeChanged(function()
+        SyncSlots()
+        RenderStats()
+    end)
+
+    function modal:SetStats(newStats) state.Stats = newStats or {} RenderStats() end
+    function modal:GetState() return state end
+    return modal
+end
+
+-- ============================================================================
+-- SIDEBAR CATEGORIES & TABS
+-- ============================================================================
+function SableUI:AddCategory(name)
+    self._NavOrder += 1
+    local lbl = Create("TextLabel", {
+        Name = "CategoryLabel", LayoutOrder = self._NavOrder,
+        Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Text = name,
+        FontFace = Fonts.Medium, TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Bottom,
+        TextColor3 = self.Theme.TextMuted, Parent = self.NavList,
+    }, { Padding(0, 0, 3, 12) })
+    self._BindTheme(lbl, "TextColor3", "TextMuted")
+    return lbl
+end
+
+function SableUI:_MoveActivePill(btn, instant)
+    if not btn then return end
+    local relY = btn.AbsolutePosition.Y - self.NavScroll.AbsolutePosition.Y + self.NavScroll.CanvasPosition.Y
+    self.ActivePill.Visible = true
+    if instant then
+        self.ActivePill.Position = UDim2.fromOffset(10, relY)
+    else
+        Tween(self.ActivePill, 0.26, { Position = UDim2.fromOffset(10, relY) })
+    end
+end
+
+function SableUI:SelectTab(tabOrName)
+    local target = tabOrName
+    if type(tabOrName) == "string" then
+        for _, t in ipairs(self.Tabs) do
+            if t.Name == tabOrName then target = t break end
+        end
+    end
+    if type(target) == "table" and target._Select then target._Select() end
+end
+
+function SableUI:AddTab(cfg, pIcon)
+    local Window = self
+    if type(cfg) == "string" then
+        cfg = { Name = cfg, Icon = pIcon }
+    end
+    cfg = cfg or {}
+    local name = cfg.Name or "Tab"
+    local icon = cfg.Icon or "○"
+
+    Window._NavOrder += 1
+    local btn = Create("TextButton", {
+        Name = "Tab_" .. name, LayoutOrder = Window._NavOrder,
+        Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 2, Parent = Window.NavList,
+    }, { PillCorner() })
+
+    local iconObj, isImg = CreateIcon(icon, 16, Window.Theme.TextSecondary, 3)
+    iconObj.AnchorPoint = Vector2.new(0, 0.5)
+    iconObj.Position = UDim2.new(0, 12, 0.5, 0)
+    iconObj.Parent = btn
+
+    local nameLbl = Create("TextLabel", {
+        Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -44, 1, 0),
+        BackgroundTransparency = 1, Text = name, FontFace = Fonts.Medium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextColor3 = Window.Theme.TextSecondary, ZIndex = 3, Parent = btn,
+    })
+
+    local page = Create("ScrollingFrame", {
+        Name = "Page_" .. name, Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Window.Theme.TextMuted, ScrollBarImageTransparency = 0.55,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false, Parent = Window.Canvas,
+    }, {
+        Padding(15, 15, 18, 15),
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 13) }),
+    })
+
+    local tab = {
+        Window = Window, Name = name, Button = btn, IconObj = iconObj,
+        IconIsImage = isImg, Label = nameLbl, Page = page,
+        _ActiveColumnsRow = nil, _LeftCol = nil, _RightCol = nil, _Order = 0,
+    }
+
+    local function SelectTab()
+        Window:CloseDropdowns()
+        Window:_HideTooltip()
+        if Window.ActiveTab == tab then return end
+        if Window.ActiveTab then
+            local prev = Window.ActiveTab
+            prev.Page.Visible = false
+            Tween(prev.Label, 0.16, { TextColor3 = Window.Theme.TextSecondary })
+            SetIconColor(prev.IconObj, prev.IconIsImage, Window.Theme.TextSecondary, true)
+        end
+        Window.ActiveTab = tab
+        page.Visible = true
+        page.CanvasPosition = Vector2.new(0, 0)
+        Tween(nameLbl, 0.16, { TextColor3 = Window.Theme.TextPrimary })
+        SetIconColor(iconObj, isImg, Window.Theme.TextPrimary, true)
+
+        page.Position = UDim2.fromOffset(0, 7)
+        Tween(page, 0.24, { Position = UDim2.fromOffset(0, 0) })
+        Window:_MoveActivePill(btn, false)
+    end
+    tab._Select = SelectTab
+
+    Window._OnThemeChanged(function(t)
+        local c = (Window.ActiveTab == tab) and t.TextPrimary or t.TextSecondary
+        nameLbl.TextColor3 = c
+        SetIconColor(iconObj, isImg, c, false)
+    end)
+
+    Window._Track(btn.MouseEnter:Connect(function()
+        if Window.ActiveTab ~= tab then
+            Tween(btn, 0.14, { BackgroundTransparency = 0.93 })
+            Tween(nameLbl, 0.14, { TextColor3 = Window.Theme.TextPrimary })
+        end
+    end))
+    Window._Track(btn.MouseLeave:Connect(function()
+        Tween(btn, 0.14, { BackgroundTransparency = 1 })
+        if Window.ActiveTab ~= tab then
+            Tween(nameLbl, 0.14, { TextColor3 = Window.Theme.TextSecondary })
+        end
+    end))
+    Window._Track(btn.MouseButton1Click:Connect(SelectTab))
+
+    table.insert(Window.Tabs, tab)
+
+    if #Window.Tabs == 1 then
+        task.defer(function()
+            Window.ActiveTab = tab
+            page.Visible = true
+            nameLbl.TextColor3 = Window.Theme.TextPrimary
+            SetIconColor(iconObj, isImg, Window.Theme.TextPrimary, false)
+            Window:_MoveActivePill(btn, true)
+        end)
+    end
+
+    -- ========================================================================
+    -- TWO-COLUMN LAYOUT HELPER (supports alternating Full -> Left/Right -> Full -> Left/Right)
+    -- ========================================================================
+    local function EnsureColumns()
+        if tab._ActiveColumnsRow then return end
+        tab._Order += 1
+        local row = Create("Frame", {
+            Name = "ColumnsRow", LayoutOrder = tab._Order,
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Parent = page,
+        })
+        tab._ActiveColumnsRow = row
+        tab._LeftCol = Create("Frame", {
+            Name = "LeftColumn", Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Parent = row,
+        }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12) }) })
+        tab._RightCol = Create("Frame", {
+            Name = "RightColumn", Position = UDim2.new(0.5, 6, 0, 0), Size = UDim2.new(0.5, -6, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = row,
+        }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12) }) })
+    end
+
+    local function ResolveParent(side)
+        if side == "Left" then EnsureColumns() return tab._LeftCol end
+        if side == "Right" then EnsureColumns() return tab._RightCol end
+        tab._ActiveColumnsRow = nil
+        tab._Order += 1
+        return page
+    end
+
+    -- ========================================================================
+    -- HERO BANNER, DASHBOARD CARD & EXIT CARD
+    -- ========================================================================
+    function tab:AddHeroBanner()
+        tab._ActiveColumnsRow = nil
+        tab._Order += 1
+        local heroCard = Create("Frame", {
+            Name = "HeroBanner", LayoutOrder = tab._Order,
+            Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = Window.Theme.CardBgElevated,
+            BorderSizePixel = 0, ClipsDescendants = true, Parent = page,
+        }, { Corner(15) })
+        Window._BindTheme(heroCard, "BackgroundColor3", "CardBgElevated")
+        local hStroke = Stroke(Window.Theme.CardBorder, 1, 0)
+        hStroke.Parent = heroCard
+        Window._BindTheme(hStroke, "Color", "CardBorder")
+
+        local heroTop = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 100), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0, ClipsDescendants = true, Parent = heroCard,
+        })
+        local topGrad = Create("UIGradient", {
+            Rotation = 15,
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Window.Theme.CardBg),
+                ColorSequenceKeypoint.new(0.6, Window.Theme.CardBgElevated),
+                ColorSequenceKeypoint.new(1, Window.Theme.PillBg),
+            }),
+            Parent = heroTop,
+        })
+        Window._BindTheme(topGrad, "Color", "CardBg", function(_, t)
+            return ColorSequence.new({
+                ColorSequenceKeypoint.new(0, t.CardBg),
+                ColorSequenceKeypoint.new(0.6, t.CardBgElevated),
+                ColorSequenceKeypoint.new(1, t.PillBg),
+            })
+        end)
+
+        local starMark = CreateStarburst(76, Color3.fromRGB(224, 228, 236), 0.14)
+        starMark.AnchorPoint = Vector2.new(1, 0.5)
+        starMark.Position = UDim2.new(1, -24, 0.5, 0)
+        starMark.Rotation = 14
+        starMark.Parent = heroTop
+
+        local statsRow = Create("Frame", {
+            Size = UDim2.new(1, -120, 1, 0), BackgroundTransparency = 1, Parent = heroTop,
+        }, {
+            Padding(18, 22, 14, 22),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 42) }),
+        })
+
+        local div = Create("Frame", {
+            Position = UDim2.fromOffset(0, 100), Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = Window.Theme.Divider, BorderSizePixel = 0, Parent = heroCard,
+        })
+        Window._BindTheme(div, "BackgroundColor3", "Divider")
+
+        local bottomBar = Create("Frame", {
+            Position = UDim2.fromOffset(0, 101), Size = UDim2.new(1, 0, 0, 49),
+            BackgroundColor3 = Window.Theme.CardBg, BorderSizePixel = 0, Parent = heroCard,
+        })
+        Window._BindTheme(bottomBar, "BackgroundColor3", "CardBg")
+
+        local metaRow = Create("Frame", {
+            Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Parent = bottomBar,
+        }, {
+            Padding(0, 12, 0, 22),
+            Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 18) }),
+        })
+
+        local actionRow = Create("Frame", {
+            AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+            Size = UDim2.new(0.45, 0, 1, 0), BackgroundTransparency = 1, Parent = bottomBar,
+        }, {
+            Padding(0, 14, 0, 0),
+            Create("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Right,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 8),
+            }),
+        })
+
+        local hero = {}
+        function hero:AddStat(sCfg)
+            local box = Create("Frame", {
+                Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Parent = statsRow,
+            }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }) })
+
+            local lbl = Create("TextLabel", {
+                LayoutOrder = 1, Size = UDim2.new(0, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = sCfg.Label or "Metric", FontFace = Fonts.Medium,
+                TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextMuted, Parent = box,
+            })
+            Window._BindTheme(lbl, "TextColor3", "TextMuted")
+
+            local valLine = Create("Frame", {
+                LayoutOrder = 2, Size = UDim2.new(0, 0, 0, 40), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Parent = box,
+            }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, 3) }) })
+
+            local numLbl = Create("TextLabel", {
+                Size = UDim2.new(0, 0, 0, 38), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = tostring(sCfg.Value or "0"),
+                FontFace = Fonts.SemiBold, TextSize = 36, TextColor3 = Window.Theme.TextPrimary, Parent = valLine,
+            })
+            Window._BindTheme(numLbl, "TextColor3", "TextPrimary")
+
+            local sufLbl = Create("TextLabel", {
+                Size = UDim2.new(0, 0, 0, 22), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = tostring(sCfg.Suffix or ""),
+                FontFace = Fonts.Medium, TextSize = 16, TextColor3 = Window.Theme.TextSecondary, Parent = valLine,
+            })
+            Window._BindTheme(sufLbl, "TextColor3", "TextSecondary")
+
+            return {
+                Set = function(_, value, suffix)
+                    numLbl.Text = tostring(value)
+                    if suffix ~= nil then sufLbl.Text = tostring(suffix) end
+                end,
+            }
+        end
+
+        function hero:AddMeta(mCfg)
+            local holder = Create("Frame", {
+                Size = UDim2.new(0, 0, 0, 20), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Parent = metaRow,
+            }, { Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }) })
+
+            local kLbl = Create("TextLabel", {
+                Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = mCfg.Label or "Uptime",
+                FontFace = Fonts.Regular, TextSize = 12, TextColor3 = Window.Theme.TextMuted, Parent = holder,
+            })
+            Window._BindTheme(kLbl, "TextColor3", "TextMuted")
+
+            local vLbl = Create("TextLabel", {
+                Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = tostring(mCfg.Value or "00:00:00"),
+                FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Window.Theme.TextPrimary, Parent = holder,
+            })
+            Window._BindTheme(vLbl, "TextColor3", "TextPrimary")
+
+            return { Set = function(_, val) vLbl.Text = tostring(val) end }
+        end
+
+        function hero:AddAction(aCfg)
+            local isPrimary = aCfg.Primary == true
+            local bgKey = isPrimary and "PrimaryBtnBg" or "PillBg"
+            local fgKey = isPrimary and "PrimaryBtnText" or "TextPrimary"
+
+            local btn = Create("TextButton", {
+                Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundColor3 = Window.Theme[bgKey], Text = "", AutoButtonColor = false, Parent = actionRow,
+            }, { PillCorner(), Padding(0, 14, 0, 14) })
+
+            local lbl, ico, isImg = PopulateButtonContent(btn, aCfg.Icon, aCfg.Text or "Action", Window.Theme[fgKey], 12, 4)
+            Window._BindTheme(btn, "BackgroundColor3", bgKey)
+            Window._BindTheme(lbl, "TextColor3", fgKey)
+            if ico then Window._BindTheme(ico, isImg and "ImageColor3" or "TextColor3", fgKey) end
+            if not isPrimary then
+                local st = Stroke(Window.Theme.PillBorder, 1, 0.35)
+                st.Parent = btn
+                Window._BindTheme(st, "Color", "PillBorder")
+            end
+
+            Window._Track(btn.MouseButton1Click:Connect(function()
+                if aCfg.Callback then task.spawn(aCfg.Callback) end
+            end))
+            return { Button = btn, SetText = function(_, txt) lbl.Text = tostring(txt) end }
+        end
+        return hero
+    end
+
+    function tab:AddDashboardCard(dCfg)
+        dCfg = dCfg or {}
+        local parent = ResolveParent(dCfg.Side or "Right")
+        local card = Create("Frame", {
+            Name = "DashboardCard", Size = UDim2.new(1, 0, 0, 118),
+            BackgroundColor3 = Color3.fromRGB(140, 48, 126), BorderSizePixel = 0,
+            ClipsDescendants = true, Parent = parent,
+        }, { Corner(15), Padding(16, 18, 16, 18) })
+
+        Create("UIGradient", {
+            Rotation = 25,
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(67, 29, 89)),
+                ColorSequenceKeypoint.new(0.55, Color3.fromRGB(125, 40, 115)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(184, 66, 153)),
+            }),
+            Parent = card,
+        })
+        Stroke(Color3.fromRGB(255, 196, 240), 1, 0.72).Parent = card
+
+        Create("TextLabel", {
+            Size = UDim2.new(0.7, 0, 0, 20), BackgroundTransparency = 1,
+            Text = dCfg.Title or "Dashboard", FontFace = Fonts.SemiBold, TextSize = 15,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 255, 255), Parent = card,
+        })
+        Create("TextLabel", {
+            Position = UDim2.fromOffset(0, 23), Size = UDim2.new(0.68, 0, 0, 30),
+            BackgroundTransparency = 1, Text = dCfg.Description or "Discover configs and track your sessions.",
+            TextWrapped = true, FontFace = Fonts.Regular, TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 236, 250), Parent = card,
+        })
+
+        local btn = Create("TextButton", {
+            AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(0, 0, 0, 29), AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            Text = (dCfg.ButtonText or "Open Dashboard") .. "  ↗",
+            FontFace = Fonts.SemiBold, TextSize = 12, TextColor3 = Color3.fromRGB(26, 18, 34),
+            AutoButtonColor = false, Parent = card,
+        }, { PillCorner(), Padding(0, 13, 0, 13) })
+
+        Window._Track(btn.MouseButton1Click:Connect(function()
+            if dCfg.Callback then task.spawn(dCfg.Callback) end
+        end))
+        return card
+    end
+
+    function tab:AddExitCard(eCfg)
+        eCfg = eCfg or {}
+        local parent = ResolveParent(eCfg.Side or "Right")
+        local card = Create("Frame", {
+            Name = "ExitCard", Size = UDim2.new(1, 0, 0, 62),
+            BackgroundColor3 = Window.Theme.CardBg, Parent = parent,
+        }, { Corner(15), Padding(12, 16, 12, 16) })
+        Window._BindTheme(card, "BackgroundColor3", "CardBg")
+        local st = Stroke(Window.Theme.CardBorder, 1, 0)
+        st.Parent = card
+        Window._BindTheme(st, "Color", "CardBorder")
+
+        local titleLbl = Create("TextLabel", {
+            Position = UDim2.fromOffset(0, 2), Size = UDim2.new(0.7, 0, 0, 18),
+            BackgroundTransparency = 1, Text = eCfg.Title or ("Exit " .. Window.Title),
+            FontFace = Fonts.SemiBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+            TextColor3 = Window.Theme.TextPrimary, Parent = card,
+        })
+        Window._BindTheme(titleLbl, "TextColor3", "TextPrimary")
+
+        local descLbl = Create("TextLabel", {
+            Position = UDim2.fromOffset(0, 20), Size = UDim2.new(0.7, 0, 0, 16),
+            BackgroundTransparency = 1, Text = eCfg.Description or "Unloads the menu from the game",
+            FontFace = Fonts.Regular, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+            TextColor3 = Window.Theme.TextMuted, Parent = card,
+        })
+        Window._BindTheme(descLbl, "TextColor3", "TextMuted")
+
+        local btn = Create("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.fromOffset(56, 29), BackgroundColor3 = Window.Theme.PillBg,
+            Text = eCfg.ButtonText or "Exit", FontFace = Fonts.SemiBold, TextSize = 12,
+            TextColor3 = Window.Theme.TextPrimary, AutoButtonColor = false, Parent = card,
+        }, { PillCorner() })
+        Window._BindTheme(btn, "BackgroundColor3", "PillBg")
+        Window._BindTheme(btn, "TextColor3", "TextPrimary")
+        local btnStroke = Stroke(Window.Theme.PillBorder, 1, 0.35)
+        btnStroke.Parent = btn
+        Window._BindTheme(btnStroke, "Color", "PillBorder")
+
+        Window._Track(btn.MouseButton1Click:Connect(function()
+            if eCfg.Callback then task.spawn(eCfg.Callback) else Window:Unload() end
+        end))
+        return card
+    end
+
+    -- ========================================================================
+    -- SECTION & COLLAPSIBLE FOLDER BUILDER
+    -- ========================================================================
+    local function BuildContainer(sCfg, isFolder, pDefaultOpen)
+        if type(sCfg) == "string" then
+            sCfg = { Title = sCfg, DefaultOpen = pDefaultOpen }
+        end
+        sCfg = sCfg or {}
+        local side = sCfg.Side or "Full"
+        local collapsible = BoolOpt(sCfg.Collapsible, isFolder)
+        local isOpen = BoolOpt(sCfg.DefaultOpen, true)
+        local targetParent = ResolveParent(side)
+
+        local card = Create("Frame", {
+            Name = "Section_" .. (sCfg.Title or "Section"),
+            LayoutOrder = side == "Full" and tab._Order or 0,
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = Window.Theme.CardBg, BorderSizePixel = 0, Parent = targetParent,
+        }, {
+            Corner(15), Padding(16, 18, 16, 18),
+            Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 11) }),
+        })
+        Window._BindTheme(card, "BackgroundColor3", "CardBg")
+        local cStroke = Stroke(Window.Theme.CardBorder, 1, 0)
+        cStroke.Parent = card
+        Window._BindTheme(cStroke, "Color", "CardBorder")
+
+        local body = Create("Frame", {
+            Name = "Body", LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Visible = isOpen, Parent = card,
+        }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 11) }) })
+
+        local chev = nil
+        if sCfg.Title and sCfg.Title ~= "" then
+            local headBtn = Create("TextButton", {
+                LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 22),
+                BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = card,
+            })
+            local header = Create("TextLabel", {
+                Size = UDim2.new(1, -24, 1, 0), BackgroundTransparency = 1,
+                Text = sCfg.Title, FontFace = Fonts.SemiBold, TextSize = 15,
+                TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextPrimary, Parent = headBtn,
+            })
+            Window._BindTheme(header, "TextColor3", "TextPrimary")
+
+            if collapsible then
+                chev = Create("TextLabel", {
+                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+                    Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1,
+                    Text = "›", Rotation = isOpen and 90 or 0, FontFace = Fonts.SemiBold,
+                    TextSize = 18, TextColor3 = Window.Theme.TextMuted, Parent = headBtn,
+                })
+                Window._BindTheme(chev, "TextColor3", "TextMuted")
+                Window._Track(headBtn.MouseButton1Click:Connect(function()
+                    isOpen = not isOpen
+                    body.Visible = isOpen
+                    Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 })
+                end))
+            end
+        end
+
+        local section = {
+            Window = Window, Tab = tab, Card = card, Body = body, Title = sCfg.Title or "",
+            SetOpen = function(_, st)
+                isOpen = st == true
+                body.Visible = isOpen
+                if chev then Tween(chev, 0.2, { Rotation = isOpen and 90 or 0 }) end
+            end,
+            GetOpen = function() return isOpen end,
+        }
+        table.insert(Window.AllSections, section)
+        AttachWidgets(Window, tab, section, body, { section }, 3)
+        return section
+    end
+
+    function tab:AddSection(sCfg) return BuildContainer(sCfg, false) end
+    function tab:AddFolder(sCfg, pDefaultOpen) return BuildContainer(sCfg, true, pDefaultOpen) end
+
+    return tab
+end
+
+-- ============================================================================
+-- OPTIONAL QUICK DEMO RUNNER (call SableUI._RunDemo() to preview standalone)
+-- ============================================================================
+function SableUI._RunDemo()
+    local Window = SableUI.CreateWindow({
+        Title = "sable",
+        Version = "v1.1.1",
+        Theme = "Dark",
+        ToggleKey = Enum.KeyCode.RightShift,
+        MobileButton = true,
+    })
+
+    local StatusHUD = Window:CreateStatusWidget({ Title = "Sable Active", Visible = false })
+    StatusHUD:SetLine("honey", "Hourly", "5.30T/hr")
+    StatusHUD:SetLine("field", "Field", "Pine Tree")
+
+    local BeeModal = Window:AddBeeModal({
+        Title = "Target Bees",
+        Default = { "Buoyant Bee", "Tadpole Bee", "Fuzzy Bee" },
+        Callback = function(list)
+            Window:Notify({ Title = "Bees Updated", Description = table.concat(list, ", ") })
+        end,
+    })
+
+    local AmuletModal = Window:AddAmuletModal({
+        Title = "SSA / Amulet Setup",
+        Stats = {
+            { Name = "Blue Pollen",     Min = 60, Enabled = true,  Suffix = "%" },
+            { Name = "Convert Rate",    Min = 1.2, Enabled = true, Suffix = "x" },
+            { Name = "Crit Chance",     Min = 6,  Enabled = true,  Suffix = "%" },
+            { Name = "Bee Ability Rate",Min = 5,  Enabled = false, Suffix = "%" },
+        },
+        Callback = function(st)
+            Window:Notify({ Title = "Amulet Saved", Description = st.Slot .. " (" .. st.Passive1 .. ")" })
+        end,
+    })
+
+    local Home = Window:AddTab({ Name = "Home", Icon = "⌂" })
+    Window:AddCategory("Activities")
+    local Farming = Window:AddTab({ Name = "Farming", Icon = "⌘" })
+    Window:AddTab({ Name = "Combat",   Icon = "⚔" })
+    Window:AddTab({ Name = "Quests",   Icon = "☑" })
+    Window:AddTab({ Name = "Planters", Icon = "⚱" })
+    Window:AddTab({ Name = "Toys",     Icon = "▣" })
+    Window:AddTab({ Name = "RBC",      Icon = "❖" })
+    Window:AddCategory("Tools")
+    Window:AddTab({ Name = "Webhook",  Icon = "✉" })
+    local Config = Window:AddTab({ Name = "Config", Icon = "⚙" })
+    Window:AddTab({ Name = "Debug",    Icon = "▥" })
+
+    local Hero = Home:AddHeroBanner()
+    local s1 = Hero:AddStat({ Label = "Session honey", Value = "9.15", Suffix = "T" })
+    local s2 = Hero:AddStat({ Label = "Honey per hour", Value = "5.30", Suffix = "T" })
+    Hero:AddMeta({ Label = "Uptime", Value = "01:43:32" })
+    Hero:AddMeta({ Label = "Server uptime", Value = "06:20:16" })
+    Hero:AddAction({ Text = "Stop all", Icon = "⏻", Primary = true, Callback = function()
+        Window:Notify({ Title = "Stopped", Description = "All routines paused." })
+    end })
+    Hero:AddAction({ Text = "Reset session stats", Icon = "↺", Callback = function()
+        s1:Set("0.00", "T") s2:Set("0.00", "T")
+    end })
+
+    local Controls = Home:AddSection({ Title = "Session controls", Side = "Left" })
+    Controls:AddSwitch({ Name = "Status widget", Callback = function(v) StatusHUD:SetVisible(v) end })
+    Controls:AddSlider({ Name = "Menu Scale", Min = 70, Max = 125, Default = 100, Step = 5, Suffix = "%", Callback = function(v)
+        Window:SetScale(v / 100)
+    end })
+    Controls:AddDropdown({ Name = "Theme", Options = { "Dark", "OLED", "Midnight", "Frosted" }, Default = "Dark", Callback = function(v)
+        Window:SetTheme(v)
+    end })
+
+    Home:AddDashboardCard({ Side = "Right", Callback = function()
+        Window:Notify({ Title = "Dashboard", Description = "Bind your dashboard view here." })
+    end })
+    Home:AddExitCard({ Side = "Right" })
+
+    local FarmFolder = Farming:AddFolder({ Title = "Field & Tokens", Side = "Full", DefaultOpen = true })
+    FarmFolder:AddDropdown({
+        Name = "Field",
+        Options = { "Pine Tree Forest", "Blue Flower Field", "Bamboo Field", "Stump Field", "Pepper Patch", "Coconut Field" },
+        Default = "Pine Tree Forest",
+        Searchable = true,
+        Callback = function(v) StatusHUD:SetLine("field", "Field", v) end,
+    })
+    FarmFolder:AddDropdown({
+        Name = "Priority Tokens",
+        Options = { "Blue Boost", "Balloons", "Bubbles", "Inspire", "Melody", "Focus", "Baby Love", "Fuzz Bombs" },
+        Default = { "Blue Boost", "Melody", "Baby Love" },
+        Multi = true,
+        Searchable = true,
+    })
+    local Row = FarmFolder:AddHorizontalAlignment()
+    Row:AddButton({ Name = "Pick Bees", Style = "Secondary", Callback = function() BeeModal:Open() end })
+    Row:AddButton({ Name = "Amulet Setup", Style = "Secondary", Callback = function() AmuletModal:Open() end })
+
+    local CfgSec = Config:AddSection({ Title = "Profiles", Side = "Full" })
+    CfgSec:AddTextBox({ Name = "Profile Name", Placeholder = "blue_hive_v2" })
+    local CfgRow = CfgSec:AddHorizontalAlignment()
+    CfgRow:AddButton({ Name = "Save", Style = "Primary", Callback = function() Window:Notify({ Title = "Saved", Description = "Profile saved." }) end })
+    CfgRow:AddButton({ Name = "Load", Style = "Secondary" })
+    CfgRow:AddButton({ Name = "Delete", Style = "Danger" })
+
+    return Window
+end
+
+return SableUI
