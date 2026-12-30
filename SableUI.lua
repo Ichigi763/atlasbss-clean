@@ -4577,6 +4577,7 @@ function SableUI:AddTab(cfg, pIcon)
         sIcon.AnchorPoint = Vector2.new(0, 0.5)
         sIcon.Position = UDim2.new(0, 12, 0.5, 0)
         sIcon.Parent = sWrap
+        Window._OnThemeChanged(function(t) SetIconColor(sIcon, true, t.TextSecondary, false) end)
         local sBox = Create("TextBox", {
             Name = "SettingsSearchBox", Position = UDim2.fromOffset(34, 0),
             Size = UDim2.new(1, -94, 1, 0), BackgroundTransparency = 1, Text = "",
@@ -4586,11 +4587,15 @@ function SableUI:AddTab(cfg, pIcon)
             ClearTextOnFocus = false, Parent = sWrap,
         })
         Window._BindTheme(sBox, "TextColor3", "TextPrimary")
+        Window._BindTheme(sBox, "PlaceholderColor3", "TextMuted")
         local keyPill = Create("Frame", {
             AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
             Size = UDim2.fromOffset(46, 22), BackgroundColor3 = Window.Theme.PillBg,
             BorderSizePixel = 0, Parent = sWrap,
         }, { Corner(6), Stroke(Window.Theme.PillBorder, 1, 0.5) })
+        Window._BindTheme(keyPill, "BackgroundColor3", "PillBg")
+        local keyStroke = keyPill:FindFirstChildOfClass("UIStroke")
+        if keyStroke then Window._BindTheme(keyStroke, "Color", "PillBorder") end
         local keyLbl = Create("TextLabel", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Ctrl F",
             FontFace = Fonts.Medium, TextSize = 11, TextColor3 = Window.Theme.TextSecondary,
@@ -4650,6 +4655,9 @@ function SableUI:AddTab(cfg, pIcon)
                 Stroke(Window.Theme.PillBorder, 1, 1),
                 Create("UISizeConstraint", { MaxSize = Vector2.new(240, 30) }),
             })
+            Window._BindTheme(p, "BackgroundColor3", "PillHover")
+            local pStroke = p:FindFirstChildOfClass("UIStroke")
+            if pStroke then Window._BindTheme(pStroke, "Color", "PillBorder") end
             tab._SubTabPills[tabName] = p
             Window._Track(p.MouseEnter:Connect(function()
                 if tab._ActiveSubTab ~= tabName then p.BackgroundTransparency = 0.92 end
@@ -4663,6 +4671,9 @@ function SableUI:AddTab(cfg, pIcon)
         end
         StyleSubTabPills()
         tab._StyleSubTabs = StyleSubTabPills
+        Window._OnThemeChanged(function()
+            if tab._StyleSubTabs then tab._StyleSubTabs() end
+        end)
 
         function tab:SetSubTab(tabName)
             if not tab._SubTabPills[tabName] or tab._ActiveSubTab == tabName then return end
