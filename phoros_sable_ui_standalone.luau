@@ -86,6 +86,13 @@ local Themes = {
         ShellBorder     = Color3.fromRGB(140, 146, 149),
         CanvasBg        = Color3.fromRGB(13, 14, 16),
         CanvasBorder    = Color3.fromRGB(38, 41, 44),
+        CanvasTop       = Color3.fromRGB(21, 23, 25),
+        CanvasBottom    = Color3.fromRGB(8, 9, 11),
+        GlowA           = Color3.fromRGB(122, 138, 152),
+        GlowB           = Color3.fromRGB(150, 92, 132),
+        GlowTransparency = 0.86,
+        DotColor        = Color3.fromRGB(228, 236, 240),
+        DotTransparency = 0.76,
         CardBg          = Color3.fromRGB(23, 24, 26),
         CardBgElevated  = Color3.fromRGB(31, 32, 34),
         CardBorder      = Color3.fromRGB(40, 41, 43),
@@ -114,107 +121,169 @@ local Themes = {
         SidebarMuted    = Color3.fromRGB(198, 203, 203),
         Divider         = Color3.fromRGB(42, 44, 46),
     },
-    OLED = {
-        ShellTop        = Color3.fromRGB(26, 28, 32),
-        ShellBottom     = Color3.fromRGB(14, 15, 18),
-        ShellBorder     = Color3.fromRGB(64, 67, 74),
-        CanvasBg        = Color3.fromRGB(3, 3, 4),
-        CanvasBorder    = Color3.fromRGB(24, 25, 29),
-        CardBg          = Color3.fromRGB(9, 9, 11),
-        CardBgElevated  = Color3.fromRGB(16, 17, 20),
-        CardBorder      = Color3.fromRGB(30, 32, 37),
-        InputBg         = Color3.fromRGB(12, 13, 15),
-        InputBorder     = Color3.fromRGB(44, 46, 52),
-        PillBg          = Color3.fromRGB(24, 25, 30),
-        PillHover       = Color3.fromRGB(35, 37, 44),
-        PillBorder      = Color3.fromRGB(48, 51, 58),
-        TabActiveTop    = Color3.fromRGB(72, 75, 84),
-        TabActiveBottom = Color3.fromRGB(46, 48, 54),
-        TabActiveBorder = Color3.fromRGB(108, 112, 122),
-        ToggleOff       = Color3.fromRGB(31, 33, 38),
-        ToggleOn        = Color3.fromRGB(240, 242, 246),
-        ToggleKnobOff   = Color3.fromRGB(165, 168, 176),
-        ToggleKnobOn    = Color3.fromRGB(10, 11, 13),
-        SliderTrack     = Color3.fromRGB(34, 36, 42),
-        SliderFill      = Color3.fromRGB(240, 242, 246),
-        SliderKnob      = Color3.fromRGB(250, 251, 253),
-        PrimaryBtnBg    = Color3.fromRGB(240, 242, 246),
-        PrimaryBtnText  = Color3.fromRGB(10, 10, 12),
-        DangerBg        = Color3.fromRGB(190, 56, 68),
-        Accent          = Color3.fromRGB(186, 76, 162),
-        TextPrimary     = Color3.fromRGB(248, 249, 252),
-        TextSecondary   = Color3.fromRGB(186, 190, 198),
-        TextMuted       = Color3.fromRGB(120, 124, 134),
-        SidebarMuted    = Color3.fromRGB(176, 180, 186),
-        Divider         = Color3.fromRGB(26, 28, 33),
+    White = {
+        ShellTop        = Color3.fromRGB(248, 250, 252),
+        ShellBottom     = Color3.fromRGB(222, 228, 235),
+        ShellBorder     = Color3.fromRGB(190, 198, 210),
+        CanvasBg        = Color3.fromRGB(245, 248, 251),
+        CanvasBorder    = Color3.fromRGB(198, 206, 217),
+        CanvasTop       = Color3.fromRGB(251, 252, 254),
+        CanvasBottom    = Color3.fromRGB(224, 230, 240),
+        GlowA           = Color3.fromRGB(118, 146, 204),
+        GlowB           = Color3.fromRGB(174, 156, 224),
+        GlowTransparency = 0.845,
+        DotColor        = Color3.fromRGB(105, 122, 148),
+        DotTransparency = 0.72,
+        CardBg          = Color3.fromRGB(255, 255, 255),
+        CardBgElevated  = Color3.fromRGB(246, 248, 252),
+        CardBorder      = Color3.fromRGB(205, 212, 223),
+        InputBg         = Color3.fromRGB(235, 239, 245),
+        InputBorder     = Color3.fromRGB(190, 199, 212),
+        PillBg          = Color3.fromRGB(231, 236, 243),
+        PillHover       = Color3.fromRGB(216, 223, 234),
+        PillBorder      = Color3.fromRGB(185, 195, 209),
+        TabActiveTop    = Color3.fromRGB(208, 217, 229),
+        TabActiveBottom = Color3.fromRGB(185, 197, 213),
+        TabActiveBorder = Color3.fromRGB(151, 166, 186),
+        ToggleOff       = Color3.fromRGB(207, 214, 224),
+        ToggleOn        = Color3.fromRGB(48, 56, 68),
+        ToggleKnobOff   = Color3.fromRGB(255, 255, 255),
+        ToggleKnobOn    = Color3.fromRGB(255, 255, 255),
+        SliderTrack     = Color3.fromRGB(212, 219, 229),
+        SliderFill      = Color3.fromRGB(48, 56, 68),
+        SliderKnob      = Color3.fromRGB(255, 255, 255),
+        PrimaryBtnBg    = Color3.fromRGB(46, 54, 66),
+        PrimaryBtnText  = Color3.fromRGB(250, 252, 255),
+        DangerBg        = Color3.fromRGB(202, 62, 74),
+        Accent          = Color3.fromRGB(72, 112, 196),
+        TextPrimary     = Color3.fromRGB(27, 32, 39),
+        TextSecondary   = Color3.fromRGB(78, 87, 101),
+        TextMuted       = Color3.fromRGB(128, 140, 158),
+        SidebarMuted    = Color3.fromRGB(87, 98, 115),
+        Divider         = Color3.fromRGB(220, 226, 234),
     },
     Midnight = {
-        ShellTop        = Color3.fromRGB(38, 45, 62),
-        ShellBottom     = Color3.fromRGB(23, 28, 40),
-        ShellBorder     = Color3.fromRGB(88, 104, 138),
-        CanvasBg        = Color3.fromRGB(8, 11, 18),
-        CanvasBorder    = Color3.fromRGB(28, 34, 48),
-        CardBg          = Color3.fromRGB(14, 18, 28),
-        CardBgElevated  = Color3.fromRGB(20, 26, 40),
-        CardBorder      = Color3.fromRGB(34, 42, 62),
-        InputBg         = Color3.fromRGB(16, 21, 33),
-        InputBorder     = Color3.fromRGB(52, 64, 88),
-        PillBg          = Color3.fromRGB(28, 34, 50),
-        PillHover       = Color3.fromRGB(39, 48, 70),
-        PillBorder      = Color3.fromRGB(54, 65, 92),
-        TabActiveTop    = Color3.fromRGB(82, 98, 132),
-        TabActiveBottom = Color3.fromRGB(54, 66, 94),
-        TabActiveBorder = Color3.fromRGB(122, 142, 184),
-        ToggleOff       = Color3.fromRGB(35, 42, 59),
-        ToggleOn        = Color3.fromRGB(110, 168, 255),
-        ToggleKnobOff   = Color3.fromRGB(172, 182, 200),
-        ToggleKnobOn    = Color3.fromRGB(250, 252, 255),
-        SliderTrack     = Color3.fromRGB(38, 46, 66),
-        SliderFill      = Color3.fromRGB(110, 168, 255),
-        SliderKnob      = Color3.fromRGB(244, 247, 255),
-        PrimaryBtnBg    = Color3.fromRGB(232, 238, 252),
-        PrimaryBtnText  = Color3.fromRGB(13, 17, 27),
-        DangerBg        = Color3.fromRGB(200, 62, 76),
-        Accent          = Color3.fromRGB(110, 168, 255),
-        TextPrimary     = Color3.fromRGB(240, 244, 252),
-        TextSecondary   = Color3.fromRGB(184, 194, 214),
-        TextMuted       = Color3.fromRGB(124, 136, 160),
-        SidebarMuted    = Color3.fromRGB(166, 178, 198),
-        Divider         = Color3.fromRGB(30, 36, 52),
+        ShellTop        = Color3.fromRGB(25, 26, 62),
+        ShellBottom     = Color3.fromRGB(11, 12, 30),
+        ShellBorder     = Color3.fromRGB(56, 60, 114),
+        CanvasBg        = Color3.fromRGB(6, 6, 21),
+        CanvasBorder    = Color3.fromRGB(30, 31, 64),
+        CanvasTop       = Color3.fromRGB(11, 10, 34),
+        CanvasBottom    = Color3.fromRGB(5, 5, 17),
+        GlowA           = Color3.fromRGB(72, 80, 240),
+        GlowB           = Color3.fromRGB(154, 84, 255),
+        GlowTransparency = 0.77,
+        DotColor        = Color3.fromRGB(190, 198, 255),
+        DotTransparency = 0.74,
+        CardBg          = Color3.fromRGB(19, 18, 46),
+        CardBgElevated  = Color3.fromRGB(23, 22, 58),
+        CardBorder      = Color3.fromRGB(35, 34, 78),
+        InputBg         = Color3.fromRGB(23, 22, 58),
+        InputBorder     = Color3.fromRGB(42, 40, 94),
+        PillBg          = Color3.fromRGB(30, 29, 72),
+        PillHover       = Color3.fromRGB(42, 40, 94),
+        PillBorder      = Color3.fromRGB(56, 54, 122),
+        TabActiveTop    = Color3.fromRGB(58, 62, 136),
+        TabActiveBottom = Color3.fromRGB(42, 45, 108),
+        TabActiveBorder = Color3.fromRGB(124, 132, 255),
+        ToggleOff       = Color3.fromRGB(36, 35, 61),
+        ToggleOn        = Color3.fromRGB(72, 80, 240),
+        ToggleKnobOff   = Color3.fromRGB(154, 152, 198),
+        ToggleKnobOn    = Color3.fromRGB(253, 243, 228),
+        SliderTrack     = Color3.fromRGB(42, 40, 94),
+        SliderFill      = Color3.fromRGB(72, 80, 240),
+        SliderKnob      = Color3.fromRGB(253, 243, 228),
+        PrimaryBtnBg    = Color3.fromRGB(72, 80, 240),
+        PrimaryBtnText  = Color3.fromRGB(253, 243, 228),
+        DangerBg        = Color3.fromRGB(210, 66, 90),
+        Accent          = Color3.fromRGB(72, 80, 240),
+        TextPrimary     = Color3.fromRGB(253, 243, 228),
+        TextSecondary   = Color3.fromRGB(216, 212, 236),
+        TextMuted       = Color3.fromRGB(144, 140, 184),
+        SidebarMuted    = Color3.fromRGB(196, 192, 224),
+        Divider         = Color3.fromRGB(31, 29, 70),
     },
-    Frosted = {
-        ShellTop        = Color3.fromRGB(76, 80, 88),
-        ShellBottom     = Color3.fromRGB(54, 57, 64),
-        ShellBorder     = Color3.fromRGB(136, 140, 150),
-        CanvasBg        = Color3.fromRGB(18, 19, 23),
-        CanvasBorder    = Color3.fromRGB(44, 46, 52),
-        CardBg          = Color3.fromRGB(25, 27, 32),
-        CardBgElevated  = Color3.fromRGB(33, 36, 43),
-        CardBorder      = Color3.fromRGB(50, 53, 62),
-        InputBg         = Color3.fromRGB(30, 32, 38),
-        InputBorder     = Color3.fromRGB(74, 78, 88),
-        PillBg          = Color3.fromRGB(45, 48, 56),
-        PillHover       = Color3.fromRGB(59, 63, 74),
-        PillBorder      = Color3.fromRGB(76, 80, 92),
-        TabActiveTop    = Color3.fromRGB(128, 132, 142),
-        TabActiveBottom = Color3.fromRGB(94, 98, 108),
-        TabActiveBorder = Color3.fromRGB(168, 172, 182),
-        ToggleOff       = Color3.fromRGB(54, 57, 65),
-        ToggleOn        = Color3.fromRGB(242, 244, 248),
-        ToggleKnobOff   = Color3.fromRGB(198, 202, 210),
-        ToggleKnobOn    = Color3.fromRGB(24, 26, 30),
-        SliderTrack     = Color3.fromRGB(58, 61, 69),
-        SliderFill      = Color3.fromRGB(242, 244, 248),
-        SliderKnob      = Color3.fromRGB(250, 251, 253),
-        PrimaryBtnBg    = Color3.fromRGB(242, 244, 248),
-        PrimaryBtnText  = Color3.fromRGB(20, 21, 24),
-        DangerBg        = Color3.fromRGB(200, 62, 76),
-        Accent          = Color3.fromRGB(196, 94, 172),
-        TextPrimary     = Color3.fromRGB(248, 249, 252),
-        TextSecondary   = Color3.fromRGB(205, 208, 216),
-        TextMuted       = Color3.fromRGB(148, 152, 162),
-        SidebarMuted    = Color3.fromRGB(212, 216, 220),
-        Divider         = Color3.fromRGB(44, 47, 54),
+    Sand = {
+        ShellTop        = Color3.fromRGB(249, 241, 226),
+        ShellBottom     = Color3.fromRGB(231, 213, 188),
+        ShellBorder     = Color3.fromRGB(208, 181, 146),
+        CanvasBg        = Color3.fromRGB(243, 233, 215),
+        CanvasBorder    = Color3.fromRGB(209, 186, 154),
+        CanvasTop       = Color3.fromRGB(251, 244, 232),
+        CanvasBottom    = Color3.fromRGB(232, 215, 186),
+        GlowA           = Color3.fromRGB(226, 160, 94),
+        GlowB           = Color3.fromRGB(194, 146, 206),
+        GlowTransparency = 0.835,
+        DotColor        = Color3.fromRGB(145, 104, 66),
+        DotTransparency = 0.74,
+        CardBg          = Color3.fromRGB(255, 249, 239),
+        CardBgElevated  = Color3.fromRGB(246, 236, 220),
+        CardBorder      = Color3.fromRGB(222, 202, 174),
+        InputBg         = Color3.fromRGB(241, 229, 211),
+        InputBorder     = Color3.fromRGB(205, 176, 140),
+        PillBg          = Color3.fromRGB(239, 226, 208),
+        PillHover       = Color3.fromRGB(224, 203, 176),
+        PillBorder      = Color3.fromRGB(196, 166, 130),
+        TabActiveTop    = Color3.fromRGB(216, 186, 147),
+        TabActiveBottom = Color3.fromRGB(190, 154, 112),
+        TabActiveBorder = Color3.fromRGB(164, 128, 88),
+        ToggleOff       = Color3.fromRGB(214, 196, 172),
+        ToggleOn        = Color3.fromRGB(156, 94, 48),
+        ToggleKnobOff   = Color3.fromRGB(255, 250, 241),
+        ToggleKnobOn    = Color3.fromRGB(255, 246, 232),
+        SliderTrack     = Color3.fromRGB(219, 200, 174),
+        SliderFill      = Color3.fromRGB(156, 94, 48),
+        SliderKnob      = Color3.fromRGB(255, 248, 238),
+        PrimaryBtnBg    = Color3.fromRGB(150, 88, 44),
+        PrimaryBtnText  = Color3.fromRGB(255, 248, 236),
+        DangerBg        = Color3.fromRGB(196, 74, 62),
+        Accent          = Color3.fromRGB(176, 104, 54),
+        TextPrimary     = Color3.fromRGB(63, 44, 29),
+        TextSecondary   = Color3.fromRGB(108, 80, 57),
+        TextMuted       = Color3.fromRGB(151, 121, 94),
+        SidebarMuted    = Color3.fromRGB(109, 82, 59),
+        Divider         = Color3.fromRGB(226, 207, 181),
+    },
+    Pine = {
+        ShellTop        = Color3.fromRGB(38, 66, 52),
+        ShellBottom     = Color3.fromRGB(22, 43, 33),
+        ShellBorder     = Color3.fromRGB(84, 126, 104),
+        CanvasBg        = Color3.fromRGB(17, 32, 25),
+        CanvasBorder    = Color3.fromRGB(38, 62, 49),
+        CanvasTop       = Color3.fromRGB(32, 55, 43),
+        CanvasBottom    = Color3.fromRGB(12, 24, 19),
+        GlowA           = Color3.fromRGB(108, 196, 158),
+        GlowB           = Color3.fromRGB(82, 150, 168),
+        GlowTransparency = 0.815,
+        DotColor        = Color3.fromRGB(190, 240, 212),
+        DotTransparency = 0.76,
+        CardBg          = Color3.fromRGB(27, 48, 38),
+        CardBgElevated  = Color3.fromRGB(34, 60, 47),
+        CardBorder      = Color3.fromRGB(50, 84, 66),
+        InputBg         = Color3.fromRGB(30, 54, 43),
+        InputBorder     = Color3.fromRGB(62, 100, 80),
+        PillBg          = Color3.fromRGB(40, 70, 56),
+        PillHover       = Color3.fromRGB(52, 88, 71),
+        PillBorder      = Color3.fromRGB(72, 112, 91),
+        TabActiveTop    = Color3.fromRGB(70, 124, 98),
+        TabActiveBottom = Color3.fromRGB(48, 92, 72),
+        TabActiveBorder = Color3.fromRGB(126, 182, 152),
+        ToggleOff       = Color3.fromRGB(45, 76, 61),
+        ToggleOn        = Color3.fromRGB(190, 242, 218),
+        ToggleKnobOff   = Color3.fromRGB(163, 207, 185),
+        ToggleKnobOn    = Color3.fromRGB(21, 45, 35),
+        SliderTrack     = Color3.fromRGB(45, 76, 61),
+        SliderFill      = Color3.fromRGB(190, 242, 218),
+        SliderKnob      = Color3.fromRGB(224, 252, 238),
+        PrimaryBtnBg    = Color3.fromRGB(190, 242, 218),
+        PrimaryBtnText  = Color3.fromRGB(19, 42, 32),
+        DangerBg        = Color3.fromRGB(198, 74, 84),
+        Accent          = Color3.fromRGB(142, 224, 190),
+        TextPrimary     = Color3.fromRGB(232, 250, 240),
+        TextSecondary   = Color3.fromRGB(186, 218, 203),
+        TextMuted       = Color3.fromRGB(128, 166, 148),
+        SidebarMuted    = Color3.fromRGB(178, 210, 194),
+        Divider         = Color3.fromRGB(41, 71, 57),
     },
 }
 
@@ -560,6 +629,57 @@ local function GetMobiusImageAsset(customUrlOrB64)
     end
     return nil
 end
+
+local function B64Decode(data)
+    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local lut = {}
+    for i = 1, 64 do lut[string.byte(chars, i)] = i - 1 end
+    local out, n, len = {}, 0, #data
+    for i = 1, len, 4 do
+        local c1, c2, c3, c4 = string.byte(data, i, i + 3)
+        local a = lut[c1] or 0
+        local b = lut[c2] or 0
+        local c, d = lut[c3], lut[c4]
+        local v = a * 262144 + b * 4096 + (c or 0) * 64 + (d or 0)
+        n += 1
+        if c and d then
+            out[n] = string.char(math.floor(v / 65536) % 256, math.floor(v / 256) % 256, v % 256)
+        elseif c then
+            out[n] = string.char(math.floor(v / 65536) % 256, math.floor(v / 256) % 256)
+        else
+            out[n] = string.char(math.floor(v / 65536) % 256)
+        end
+    end
+    return table.concat(out)
+end
+
+local _embeddedAssets = {}
+local function GetEmbeddedAsset(fname, b64)
+    if _embeddedAssets[fname] ~= nil then return _embeddedAssets[fname] or nil end
+    local gca = (typeof(getcustomasset) == "function" and getcustomasset) or (typeof(getsynasset) == "function" and getsynasset)
+    if not gca then _embeddedAssets[fname] = false return nil end
+    local hasFile = false
+    if typeof(isfile) == "function" then
+        local okf, res = pcall(isfile, fname)
+        hasFile = okf and res == true
+    end
+    if not hasFile and typeof(writefile) == "function" then
+        local okw = pcall(writefile, fname, B64Decode(b64))
+        hasFile = okw == true
+    end
+    if hasFile then
+        local okA, asset = pcall(gca, fname)
+        if okA and type(asset) == "string" and #asset > 0 then
+            _embeddedAssets[fname] = asset
+            return asset
+        end
+    end
+    _embeddedAssets[fname] = false
+    return nil
+end
+
+local DotGridB64 = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAnUlEQVR42u2VsQ7CMAxEX2izMJdPaT+FjyYfwchA50oognS5oWKgLiQSUmPJQ06RL3YuF5dSomQcKByVYAcE7Ya97m2dchI0gFcCROUzB0EDHIEOOAm7AyMwrZG0hrF4FR+AXngALsANeH0al6UDr5P3wHmBX9XF4+9VFDXzsMCCsLgqPYOb/nTJzmjXX8vUbfgPij40c8HqppUgf8zuJyr3oAtHNQAAAABJRU5ErkJggg=="
+local GlowB64 = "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"
 
 local function drawTri3D(parent, a, b, c, color)
     local ab, ac, bc = b - a, c - a, c - b
@@ -2837,6 +2957,7 @@ function SableUI.CreateWindow(config)
         LogoMob.AnchorPoint = Vector2.new(0, 0.5)
         LogoMob.Position = UDim2.new(0, 12, 0.5, 0)
         LogoMob.Parent = BrandHeader
+        if LogoMob:IsA("ImageLabel") then OnThemeChanged(function() LogoMob.ImageColor3 = Window.Theme.TextPrimary end) end
     end
 
     local BrandTitle = Create("TextLabel", {
@@ -3147,6 +3268,63 @@ function SableUI.CreateWindow(config)
     CanvasStroke.Parent = Canvas
     BindTheme(CanvasStroke, "Color", "CanvasBorder")
 
+    -- Layered decorative backdrop: theme gradient + drifting radial glows + tiled dot matrix
+    local Backdrop = Create("Frame", {
+        Name = "Backdrop", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        ClipsDescendants = true, ZIndex = 0, Parent = Canvas,
+    })
+    Window.Backdrop = Backdrop
+    local BgBase = Create("Frame", {
+        Name = "Gradient", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BorderSizePixel = 0, ZIndex = 0, Parent = Backdrop,
+    })
+    local BgGrad = Create("UIGradient", {
+        Rotation = 128, Color = ColorSequence.new(Window.Theme.CanvasTop, Window.Theme.CanvasBottom), Parent = BgBase,
+    })
+    BindTheme(BgGrad, "Color", "CanvasTop", function(_, t)
+        return ColorSequence.new(t.CanvasTop, t.CanvasBottom)
+    end)
+
+    local glowAsset = GetEmbeddedAsset("phoros_bgglow_v1.png", GlowB64)
+    local glowA, glowB = nil, nil
+    if glowAsset then
+        glowA = Create("ImageLabel", {
+            Name = "GlowA", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.80, 0, -0.04, 0),
+            Size = UDim2.fromOffset(470, 470), BackgroundTransparency = 1, BorderSizePixel = 0,
+            Image = glowAsset, ImageColor3 = Window.Theme.GlowA, ImageTransparency = Window.Theme.GlowTransparency,
+            ScaleType = Enum.ScaleType.Fit, ZIndex = 0, Parent = Backdrop,
+        })
+        glowB = Create("ImageLabel", {
+            Name = "GlowB", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.08, 0, 1.06, 0),
+            Size = UDim2.fromOffset(430, 430), BackgroundTransparency = 1, BorderSizePixel = 0,
+            Image = glowAsset, ImageColor3 = Window.Theme.GlowB, ImageTransparency = Window.Theme.GlowTransparency,
+            ScaleType = Enum.ScaleType.Fit, ZIndex = 0, Parent = Backdrop,
+        })
+        BindTheme(glowA, "ImageColor3", "GlowA")
+        BindTheme(glowA, "ImageTransparency", "GlowTransparency")
+        BindTheme(glowB, "ImageColor3", "GlowB")
+        BindTheme(glowB, "ImageTransparency", "GlowTransparency")
+        Track(RunService.RenderStepped:Connect(function()
+            if not Window.Visible or not Backdrop.Parent then return end
+            local t = os.clock()
+            glowA.Position = UDim2.new(0.80, math.sin(t * 0.17) * 18, -0.04, math.cos(t * 0.13) * 11)
+            glowB.Position = UDim2.new(0.08, math.cos(t * 0.14) * 15, 1.06, math.sin(t * 0.19) * 9)
+        end))
+    end
+
+    local dotAsset = GetEmbeddedAsset("phoros_bgdot_v1.png", DotGridB64)
+    if dotAsset then
+        local dots = Create("ImageLabel", {
+            Name = "Dots", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+            Image = dotAsset, ImageColor3 = Window.Theme.DotColor, ImageTransparency = Window.Theme.DotTransparency,
+            ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(22, 22),
+            ResampleMode = Enum.ResamplerMode.Default, ZIndex = 1, Parent = Backdrop,
+        })
+        BindTheme(dots, "ImageColor3", "DotColor")
+        BindTheme(dots, "ImageTransparency", "DotTransparency")
+        Window.BackdropDots = dots
+    end
+
     local OverlayLayer = Create("Frame", {
         Name = "OverlayLayer",
         Size = UDim2.fromScale(1, 1),
@@ -3216,6 +3394,7 @@ function SableUI.CreateWindow(config)
         mobMob.AnchorPoint = Vector2.new(0.5, 0.5)
         mobMob.Position = UDim2.fromScale(0.5, 0.5)
         mobMob.Parent = MobileBtn
+        if mobMob:IsA("ImageLabel") then OnThemeChanged(function() mobMob.ImageColor3 = Window.Theme.TextPrimary end) end
     end
 
     local mobDragging, mobMoved = false, false
@@ -3492,6 +3671,7 @@ function SableUI:SetTheme(themeName)
     for _, fn in ipairs(self.ThemeCallbacks) do
         pcall(fn, nextTheme)
     end
+    if self._OnThemeSet then pcall(self._OnThemeSet, themeName) end
 end
 
 function SableUI:CloseDropdowns()
@@ -3676,6 +3856,149 @@ SableUI.Cleanup = SableUI.Destroy
 -- ============================================================================
 -- MODALS (AddModal, AddBeeModal, AddAmuletModal — Fully Theme-Bound)
 -- ============================================================================
+function SableUI:ShowThemePicker()
+    local Window = self
+    if Window._ThemePicker then
+        Window._ThemePicker:Open()
+        return Window._ThemePicker
+    end
+
+    local previews = {
+        Dark     = { Top = Color3.fromRGB(23, 23, 23), Bottom = Color3.fromRGB(48, 50, 49), Toggle = Color3.fromRGB(235, 237, 236), Knob = Color3.fromRGB(32, 34, 34), Art = Color3.fromRGB(244, 246, 246) },
+        White    = { Top = Color3.fromRGB(238, 242, 245), Bottom = Color3.fromRGB(203, 211, 221), Toggle = Color3.fromRGB(32, 35, 38), Knob = Color3.fromRGB(255, 255, 255), Art = Color3.fromRGB(29, 34, 40) },
+        Midnight = { Top = Color3.fromRGB(30, 45, 74), Bottom = Color3.fromRGB(58, 83, 124), Toggle = Color3.fromRGB(173, 201, 249), Knob = Color3.fromRGB(18, 25, 44), Art = Color3.fromRGB(188, 216, 255) },
+        Sand     = { Top = Color3.fromRGB(239, 231, 210), Bottom = Color3.fromRGB(221, 197, 163), Toggle = Color3.fromRGB(154, 90, 42), Knob = Color3.fromRGB(255, 248, 236), Art = Color3.fromRGB(160, 90, 44) },
+        Pine     = { Top = Color3.fromRGB(30, 50, 41), Bottom = Color3.fromRGB(60, 100, 76), Toggle = Color3.fromRGB(202, 243, 220), Knob = Color3.fromRGB(20, 50, 36), Art = Color3.fromRGB(199, 241, 221) },
+    }
+    local names = { "Dark", "White", "Midnight", "Sand", "Pine" }
+
+    local backdrop = Create("TextButton", {
+        Name = "ThemePickerBackdrop", Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
+        Text = "", AutoButtonColor = false, Visible = false, ZIndex = 94, Parent = Window.OverlayLayer,
+    })
+    local dialog = Create("Frame", {
+        Name = "ThemePicker", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(760, 232), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BorderSizePixel = 0, Active = true, ZIndex = 95, Parent = backdrop,
+    }, { Corner(20), Padding(22, 24, 22, 24) })
+    local dScale = Create("UIScale", { Scale = 0.93, Parent = dialog })
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -44, 0, 32), BackgroundTransparency = 1, Text = "Theme",
+        FontFace = Fonts.Bold, TextSize = 24, TextXAlignment = Enum.TextXAlignment.Left,
+        TextColor3 = Color3.fromRGB(24, 24, 26), ZIndex = 96, Parent = dialog,
+    })
+    local closeBtn = Create("TextButton", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0, 16),
+        Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1, Text = "X",
+        FontFace = Fonts.SemiBold, TextSize = 16, TextColor3 = Color3.fromRGB(88, 90, 95),
+        AutoButtonColor = false, ZIndex = 96, Parent = dialog,
+    })
+    local row = Create("Frame", {
+        Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 0, 150),
+        BackgroundTransparency = 1, ZIndex = 96, Parent = dialog,
+    }, {
+        Create("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 12), VerticalAlignment = Enum.VerticalAlignment.Center,
+        }),
+    })
+
+    local mobAsset = GetMobiusImageAsset("https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/phoros_mobius.png?v=3")
+    local cards = {}
+    local function refresh()
+        for nm, c in pairs(cards) do
+            local on = Window.ThemeName == nm
+            c.Stroke.Color = on and Color3.fromRGB(22, 23, 25) or Color3.fromRGB(201, 207, 214)
+            c.Stroke.Thickness = on and 2 or 1
+            c.Stroke.Transparency = on and 0 or 0.15
+            c.Check.Visible = on
+        end
+    end
+
+    for idx, nm in ipairs(names) do
+        local pv = previews[nm]
+        local card = Create("TextButton", {
+            Name = "ThemeCard_" .. nm, LayoutOrder = idx, Size = UDim2.fromOffset(132, 144),
+            BackgroundColor3 = Color3.fromRGB(240, 244, 245), Text = "", AutoButtonColor = false,
+            ClipsDescendants = true, ZIndex = 97, Parent = row,
+        }, { Corner(12) })
+        local cardStroke = Stroke(Color3.fromRGB(201, 207, 214), 1, 0.15)
+        cardStroke.Parent = card
+
+        local top = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 88), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 98, Parent = card,
+        })
+        Create("UIGradient", {
+            Rotation = 35, Color = ColorSequence.new(pv.Top, pv.Bottom), Parent = top,
+        })
+        Create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.56, 0, 0.66, 0),
+            Size = UDim2.new(0.86, 0, 0.46, 0), Rotation = -18,
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.92,
+            BorderSizePixel = 0, ZIndex = 99, Parent = top,
+        }, { Corner(999) })
+        local miniTrack = Create("Frame", {
+            Position = UDim2.new(0, 12, 0.5, -8), Size = UDim2.fromOffset(34, 16),
+            BackgroundColor3 = pv.Toggle, BorderSizePixel = 0, ZIndex = 99, Parent = top,
+        }, { Corner(999) })
+        Create("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0),
+            Size = UDim2.fromOffset(12, 12), BackgroundColor3 = pv.Knob, BorderSizePixel = 0,
+            ZIndex = 100, Parent = miniTrack,
+        }, { Corner(999) })
+        if mobAsset then
+            Create("ImageLabel", {
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -40, 0.5, -2),
+                Size = UDim2.fromOffset(78, 48), BackgroundTransparency = 1, BorderSizePixel = 0,
+                Image = mobAsset, ImageColor3 = pv.Art, Rotation = -8, ScaleType = Enum.ScaleType.Fit,
+                ZIndex = 99, Parent = top,
+            })
+        end
+        Create("TextLabel", {
+            Position = UDim2.new(0, 12, 1, -50), Size = UDim2.new(1, -38, 0, 42),
+            BackgroundTransparency = 1, Text = nm, FontFace = Fonts.Medium, TextSize = 15,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(24, 25, 27),
+            ZIndex = 98, Parent = card,
+        })
+        local check = Create("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 1, -29),
+            Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1, Text = "✓",
+            FontFace = Fonts.Bold, TextSize = 16, TextColor3 = Color3.fromRGB(22, 23, 25),
+            Visible = false, ZIndex = 98, Parent = card,
+        })
+        cards[nm] = { Stroke = cardStroke, Check = check }
+        Window._Track(card.MouseButton1Click:Connect(function()
+            Window:SetTheme(nm)
+            refresh()
+        end))
+    end
+
+    local picker = {}
+    function picker:Open()
+        Window:CloseDropdowns()
+        Window:_HideTooltip()
+        refresh()
+        backdrop.Visible = true
+        backdrop.BackgroundTransparency = 1
+        dScale.Scale = 0.93
+        Tween(backdrop, 0.2, { BackgroundTransparency = 0.44 })
+        Tween(dScale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    end
+    function picker:Close()
+        Tween(backdrop, 0.16, { BackgroundTransparency = 1 })
+        local t = Tween(dScale, 0.16, { Scale = 0.93 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        t.Completed:Once(function() backdrop.Visible = false end)
+    end
+    Window._Track(backdrop.MouseButton1Click:Connect(function() picker:Close() end))
+    Window._Track(closeBtn.MouseButton1Click:Connect(function() picker:Close() end))
+    Window._ThemePicker = picker
+    picker:Open()
+    return picker
+end
+
 function SableUI:AddModal(cfg)
     local Window = self
     cfg = cfg or {}
@@ -4260,7 +4583,7 @@ function SableUI:AddTab(cfg, pIcon)
     })
 
     local page = Create("ScrollingFrame", {
-        Name = "Page_" .. name, Size = UDim2.fromScale(1, 1),
+        Name = "Page_" .. name, Size = UDim2.fromScale(1, 1), ZIndex = 2,
         BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
         ScrollBarImageColor3 = Window.Theme.TextMuted, ScrollBarImageTransparency = 0.55,
         AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
@@ -4304,6 +4627,7 @@ function SableUI:AddTab(cfg, pIcon)
         sIcon.AnchorPoint = Vector2.new(0, 0.5)
         sIcon.Position = UDim2.new(0, 12, 0.5, 0)
         sIcon.Parent = sWrap
+        Window._OnThemeChanged(function(t) SetIconColor(sIcon, true, t.TextSecondary, false) end)
         local sBox = Create("TextBox", {
             Name = "SettingsSearchBox", Position = UDim2.fromOffset(34, 0),
             Size = UDim2.new(1, -94, 1, 0), BackgroundTransparency = 1, Text = "",
@@ -4313,11 +4637,15 @@ function SableUI:AddTab(cfg, pIcon)
             ClearTextOnFocus = false, Parent = sWrap,
         })
         Window._BindTheme(sBox, "TextColor3", "TextPrimary")
+        Window._BindTheme(sBox, "PlaceholderColor3", "TextMuted")
         local keyPill = Create("Frame", {
             AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
             Size = UDim2.fromOffset(46, 22), BackgroundColor3 = Window.Theme.PillBg,
             BorderSizePixel = 0, Parent = sWrap,
         }, { Corner(6), Stroke(Window.Theme.PillBorder, 1, 0.5) })
+        Window._BindTheme(keyPill, "BackgroundColor3", "PillBg")
+        local keyStroke = keyPill:FindFirstChildOfClass("UIStroke")
+        if keyStroke then Window._BindTheme(keyStroke, "Color", "PillBorder") end
         local keyLbl = Create("TextLabel", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Ctrl F",
             FontFace = Fonts.Medium, TextSize = 11, TextColor3 = Window.Theme.TextSecondary,
@@ -4377,6 +4705,9 @@ function SableUI:AddTab(cfg, pIcon)
                 Stroke(Window.Theme.PillBorder, 1, 1),
                 Create("UISizeConstraint", { MaxSize = Vector2.new(240, 30) }),
             })
+            Window._BindTheme(p, "BackgroundColor3", "PillHover")
+            local pStroke = p:FindFirstChildOfClass("UIStroke")
+            if pStroke then Window._BindTheme(pStroke, "Color", "PillBorder") end
             tab._SubTabPills[tabName] = p
             Window._Track(p.MouseEnter:Connect(function()
                 if tab._ActiveSubTab ~= tabName then p.BackgroundTransparency = 0.92 end
@@ -4390,6 +4721,9 @@ function SableUI:AddTab(cfg, pIcon)
         end
         StyleSubTabPills()
         tab._StyleSubTabs = StyleSubTabPills
+        Window._OnThemeChanged(function()
+            if tab._StyleSubTabs then tab._StyleSubTabs() end
+        end)
 
         function tab:SetSubTab(tabName)
             if not tab._SubTabPills[tabName] or tab._ActiveSubTab == tabName then return end
@@ -4591,6 +4925,7 @@ function SableUI:AddTab(cfg, pIcon)
         mobiusHero.AnchorPoint = Vector2.new(1, 0.5)
         mobiusHero.Position = UDim2.new(1, -6, 0.5, 0)
         mobiusHero.Parent = heroTop
+        if mobiusHero:IsA("ImageLabel") then Window._OnThemeChanged(function() mobiusHero.ImageColor3 = Window.Theme.TextPrimary end) end
 
         local statsRow = Create("Frame", {
             Size = UDim2.new(1, -210, 1, 0), BackgroundTransparency = 1, ZIndex = 4, Parent = heroTop,
@@ -5401,7 +5736,9 @@ local HomeCtrl = Home:AddSection({ Title = "Session controls", Side = "Left" })
 HomeCtrl:AddSwitch({ Name = "Status widget", Callback = function(v) StatusHUD:SetVisible(v) end })
 HomeCtrl:AddSwitch({ Name = "FPS monitor", Callback = function(v) notifyPreview("FPS monitor", v and "ON (preview)" or "OFF") end })
 HomeCtrl:AddSlider({ Name = "Menu Scale", Min = 50, Max = 200, Default = 100, Step = 5, Suffix = "%", Callback = function(v) Window:SetScale(v / 100) end })
-HomeCtrl:AddDropdown({ Name = "Theme", Options = { "Dark", "OLED", "Midnight", "Frosted" }, Default = "Dark", Callback = function(v) Window:SetTheme(v) end })
+local ThemeDD = HomeCtrl:AddDropdown({ Name = "Theme", Options = { "Dark", "White", "Midnight", "Sand", "Pine" }, Default = "Dark", Callback = function(v) Window:SetTheme(v) end })
+Window._OnThemeSet = function(name) if ThemeDD then ThemeDD:Set(name, true) end end
+HomeCtrl:AddButton({ Name = "Open theme gallery", Style = "Secondary", Callback = function() Window:ShowThemePicker() end })
 HomeCtrl:AddSwitch({ Name = "Console", Callback = function(v) notifyPreview("Console", v and "ON (preview)" or "OFF") end })
 HomeCtrl:AddSwitch({ Name = "Auto rejoin" })
 HomeCtrl:AddSwitch({ Name = "Relaunch", ShowChevron = true })
