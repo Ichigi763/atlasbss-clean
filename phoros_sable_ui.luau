@@ -246,7 +246,12 @@ local CogAmuletModal = makeAmuletModal("Cog Amulet", {
 -- Exact 10 Phoros tabs with corrected house icon on Home + farming icon on Farming
 local Home = Window:AddTab({ Name = "Home", Icon = "rbxassetid://10723407389" })
 Window:AddCategory("Activities")
-local Farming = Window:AddTab({ Name = "Farming", Icon = "rbxassetid://10734965572" })
+local Farming = Window:AddTab({
+	Name = "Farming", Icon = "rbxassetid://10734965572",
+	PageTitle = "Farming", SearchPlaceholder = "Search settings",
+	SubTabs = { "Field", "Tokens", "Priorities", "Convert", "Sprouts & Puffs" },
+	DefaultSubTab = "Field",
+})
 local Combat = Window:AddTab({ Name = "Combat", Icon = "rbxassetid://10734975692" })
 local Quests = Window:AddTab({ Name = "Quests", Icon = "rbxassetid://10709781824" })
 local Planters = Window:AddTab({ Name = "Planters", Icon = "rbxassetid://10747362748" })
@@ -303,7 +308,7 @@ Home:AddExitCard({ Side = "Right" })
 -- ============================================================================
 -- 2. FARMING
 -- ============================================================================
-local FarmMain = Farming:AddFolder({ Title = "Farming", Side = "Left", DefaultOpen = true })
+local FarmMain = Farming:AddFolder({ Title = "Farming", Side = "Left", DefaultOpen = true, SubTab = "Field" })
 FarmMain:AddDropdown({ Name = "Field", Options = FIELDS, Default = "Pine Tree Forest", Searchable = true, Callback = function(v) state.field = v; StatusHUD:SetLine("field", "Field", v) end })
 FarmMain:AddDropdown({ Name = "Field 2", Options = FIELDS_NONE, Default = "None", Searchable = true })
 FarmMain:AddDropdown({ Name = "Field 3", Options = FIELDS_NONE, Default = "None", Searchable = true })
@@ -312,7 +317,7 @@ FarmMain:AddSwitch({ Name = "Autofarm", Callback = function(v) state.running = v
 FarmMain:AddSwitch({ Name = "Auto Sprinkler", Default = true })
 FarmMain:AddSwitch({ Name = "Auto Dig", Default = true })
 
-local FarmSet = Farming:AddFolder({ Title = "Farm Settings", Side = "Left", DefaultOpen = false })
+local FarmSet = Farming:AddFolder({ Title = "Farm Settings", Side = "Left", DefaultOpen = false, SubTab = "Tokens" })
 for _, nm in ipairs({
 	"Auto Pop Star", "Auto Scorching Star", "Auto Line Up X-Flame", "Auto Gummy Star",
 	"Farm Blooms", "Farm Petals", "Farm Bubbles", "Farm Coconuts", "Farm Combo Coconuts",
@@ -332,7 +337,7 @@ FarmSet:AddDropdown({ Name = "Allowed Lobs", Options = LOBS, Default = { "All" }
 FarmSet:AddDropdown({ Name = "Priority Tokens", Options = TOKENS, Default = { "Blue Boost", "Melody", "Baby Love" }, Multi = true, Searchable = true })
 FarmSet:AddDropdown({ Name = "Allowed Duped Tokens", Options = TOKENS, Default = {}, Multi = true, Searchable = true })
 
-local ConvSet = Farming:AddFolder({ Title = "Convert Settings", Side = "Left", DefaultOpen = false })
+local ConvSet = Farming:AddFolder({ Title = "Convert Settings", Side = "Left", DefaultOpen = true, SubTab = "Convert" })
 ConvSet:AddSwitch({ Name = "Convert Honey", Default = true })
 ConvSet:AddSlider({ Name = "Convert Honey At (%)", Min = 1, Max = 100, Default = 100 })
 ConvSet:AddSwitch({ Name = "Convert Hive Balloon", Default = true })
@@ -354,7 +359,7 @@ for _, nm in ipairs({
 	"Maintain Cool Breeze When Converting", "Use Enzymes For Balloon", "Reset When Converting",
 }) do ConvSet:AddSwitch({ Name = nm }) end
 
-local NatroSet = Farming:AddFolder({ Title = "Natro Patterns", Side = "Left", DefaultOpen = false })
+local NatroSet = Farming:AddFolder({ Title = "Natro Patterns", Side = "Right", DefaultOpen = true, SubTab = "Tokens" })
 NatroSet:AddSwitch({ Name = "Use Pattern" })
 NatroSet:AddDropdown({ Name = "Pattern", Options = { "CornerXSnake", "Tideshift", "Diamond", "Square", "E_lol" }, Default = "CornerXSnake" })
 NatroSet:AddDropdown({ Name = "Pattern Start", Options = { "Top Left", "Top Right", "Center", "Bottom Left", "Bottom Right" }, Default = "Center" })
@@ -364,7 +369,7 @@ NatroSet:AddTextBox({ Name = "Import Pattern", Placeholder = "Paste pattern data
 NatroSet:AddTextBox({ Name = "Delete Pattern", Placeholder = "Pattern name..." })
 NatroSet:AddButton({ Name = "Export Pattern", Style = "Secondary", Callback = function() notifyPreview("Export Pattern") end })
 
-local FaceSet = Farming:AddFolder({ Title = "Face Settings", Side = "Left", DefaultOpen = false })
+local FaceSet = Farming:AddFolder({ Title = "Face Settings", Side = "Left", DefaultOpen = true, SubTab = "Field" })
 for _, nm in ipairs({
 	"Face Balloons (Tidal Surge)", "Face Golden Balloons (Tidal Surge)", "Face Bubbles",
 	"Face Golden Bubbles", "Face Blooms", "Face Center", "Face Fires", "Refresh Flames", "Farm With Shift Lock",
@@ -372,11 +377,11 @@ for _, nm in ipairs({
 FaceSet:AddDropdown({ Name = "Face Method", Options = { "Shift Lock", "BodyGyro" }, Default = "Shift Lock" })
 FaceSet:AddDropdown({ Name = "Shift Lock Direction", Options = { "North", "East", "South", "West" }, Default = "North" })
 
-local GuideSet = Farming:AddFolder({ Title = "Guiding Star Settings", Side = "Right", DefaultOpen = true })
+local GuideSet = Farming:AddFolder({ Title = "Guiding Star Settings", Side = "Right", DefaultOpen = true, SubTab = "Field" })
 GuideSet:AddSwitch({ Name = "Auto Guiding Star" })
 GuideSet:AddDropdown({ Name = "Allowed Fields", Options = FIELDS, Default = {}, Multi = true, Searchable = true })
 
-local GuideAlt = Farming:AddFolder({ Title = "Guiding Star (Alt)", Side = "Right", DefaultOpen = false })
+local GuideAlt = Farming:AddFolder({ Title = "Guiding Star (Alt)", Side = "Right", DefaultOpen = true, SubTab = "Priorities" })
 GuideAlt:AddSwitch({ Name = "Enable Alt" })
 GuideAlt:AddDropdown({ Name = "Mode", Options = { "Planters only", "Planters + Farm" }, Default = "Planters only" })
 GuideAlt:AddDropdown({ Name = "Priority 1", Options = FIELDS_NONE, Default = "None", Searchable = true })
@@ -385,7 +390,7 @@ GuideAlt:AddDropdown({ Name = "Priority 3", Options = FIELDS_NONE, Default = "No
 GuideAlt:AddDropdown({ Name = "Allowed Planters", Options = PLANTERS, Default = {}, Multi = true, Searchable = true })
 GuideAlt:AddButton({ Name = "Confirm last star as mine", Style = "Secondary", Callback = function() notifyPreview("Guiding Star") end })
 
-local SproutSet = Farming:AddFolder({ Title = "Sprout Settings", Side = "Right", DefaultOpen = false })
+local SproutSet = Farming:AddFolder({ Title = "Sprout Settings", Side = "Left", DefaultOpen = true, SubTab = "Sprouts & Puffs" })
 SproutSet:AddSwitch({ Name = "Farm Sprouts" })
 SproutSet:AddDropdown({ Name = "Allowed Fields", Options = FIELDS, Default = {}, Multi = true, Searchable = true })
 SproutSet:AddDropdown({ Name = "Sprout Rarity", Options = { "Basic", "Rare", "Moon", "Gummy", "Epic+" }, Default = {}, Multi = true })
@@ -395,7 +400,7 @@ SproutSet:AddSwitch({ Name = "Plant During Day Only" })
 SproutSet:AddSwitch({ Name = "Plant During Night Only" })
 SproutSet:AddTextBox({ Name = "Amount To Plant", Placeholder = "1" })
 
-local PuffSet = Farming:AddFolder({ Title = "Puffshrooms", Side = "Right", DefaultOpen = false })
+local PuffSet = Farming:AddFolder({ Title = "Puffshrooms", Side = "Right", DefaultOpen = true, SubTab = "Sprouts & Puffs" })
 PuffSet:AddSwitch({ Name = "Farm Puffshrooms" })
 PuffSet:AddSwitch({ Name = "High Level Priority" })
 PuffSet:AddSwitch({ Name = "Maintain 100x Blessing" })
@@ -406,11 +411,11 @@ PuffSet:AddDropdown({ Name = "Minimum Rarity", Options = { "Common", "Rare", "Ep
 PuffSet:AddDropdown({ Name = "Allowed Fields", Options = FIELDS, Default = {}, Multi = true, Searchable = true })
 PuffSet:AddDropdown({ Name = "Priority Fields", Options = FIELDS, Default = {}, Multi = true, Searchable = true })
 
-local FollowSet = Farming:AddFolder({ Title = "Follow Player", Side = "Right", DefaultOpen = false })
+local FollowSet = Farming:AddFolder({ Title = "Follow Player", Side = "Left", DefaultOpen = true, SubTab = "Priorities" })
 FollowSet:AddDropdown({ Name = "Follow Player", Options = { "None" }, Default = "None" })
 FollowSet:AddDropdown({ Name = "Allowed Fields", Options = FIELDS, Default = {}, Multi = true, Searchable = true })
 
-local BadgeSet = Farming:AddFolder({ Title = "Badges", Side = "Right", DefaultOpen = false })
+local BadgeSet = Farming:AddFolder({ Title = "Badges", Side = "Right", DefaultOpen = true, SubTab = "Field" })
 BadgeSet:AddSwitch({ Name = "Farm Badges" })
 BadgeSet:AddSwitch({ Name = "Auto Claim Badges" })
 BadgeSet:AddDropdown({ Name = "Allowed Badges", Options = FIELDS, Default = {}, Multi = true, Searchable = true })

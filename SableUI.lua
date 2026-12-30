@@ -2540,8 +2540,13 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         end
         collapse = SetupCollapsible(subWrap, subBody, chev, isOpen)
 
+        if tab and tab._SubTabs and subCfg.SubTab then
+            if not tab._SubTabCards[subCfg.SubTab] then tab._SubTabCards[subCfg.SubTab] = {} end
+            subCard.Visible = subCfg.SubTab == tab._ActiveSubTab
+        end
         local subApi = {
             Window = Window, Tab = tab, Card = subCard, Body = subBody, Title = subCfg.Title or "",
+            SubTab = subCfg.SubTab, _SearchMatch = true,
             SetOpen = function(_, st, instant)
                 isOpen = st == true
                 collapse.SetOpen(isOpen, not instant)
@@ -2839,6 +2844,7 @@ function SableUI.CreateWindow(config)
     })
     BindTheme(SearchBox, "TextColor3", "TextPrimary")
     BindTheme(SearchBox, "PlaceholderColor3", "TextSecondary")
+    Window.SearchBox = SearchBox
 
     local KeyBadge = Create("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
@@ -2935,7 +2941,11 @@ function SableUI.CreateWindow(config)
                 if item.Element and item.Element.Parent then item.Element.Visible = true end
             end
             for _, sec in ipairs(Window.AllSections) do
-                if sec.Card and sec.Card.Parent then sec.Card.Visible = true end
+                sec._SearchMatch = true
+                if sec.Card and sec.Card.Parent then
+                    local subOk = (not sec.Tab._SubTabs) or sec.SubTab == nil or sec.SubTab == sec.Tab._ActiveSubTab
+                    sec.Card.Visible = subOk
+                end
                 if Window._SavedFolderOpen and Window._SavedFolderOpen[sec] ~= nil then
                     sec:SetOpen(Window._SavedFolderOpen[sec], true)
                 end
@@ -2988,7 +2998,11 @@ function SableUI.CreateWindow(config)
             for _, sec in ipairs(Window.AllSections) do
                 local tabHit = sec.Tab and (string.find(string.lower(sec.Tab.Name), q, 1, true) ~= nil)
                 local hasMatch = tabHit or (matchedSections[sec] == true)
-                if sec.Card and sec.Card.Parent then sec.Card.Visible = hasMatch end
+                sec._SearchMatch = hasMatch
+                if sec.Card and sec.Card.Parent then
+                    local subOk = (not sec.Tab._SubTabs) or sec.SubTab == nil or sec.SubTab == sec.Tab._ActiveSubTab
+                    sec.Card.Visible = hasMatch and subOk
+                end
                 if matchedSections[sec] and not sec:GetOpen() then
                     sec:SetOpen(true, true)
                 end
@@ -4211,6 +4225,151 @@ function SableUI:AddTab(cfg, pIcon)
         _ActiveColumnsRow = nil, _LeftCol = nil, _RightCol = nil, _Order = 0,
     }
 
+    -- Opened-section page chrome (big title, settings search, subtab pills)
+    local hasSubTabs = type(cfg.SubTabs) == "table" and #cfg.SubTabs > 0
+    if cfg.PageTitle or hasSubTabs then
+        local header = Create("Frame", {
+            Name = "PageHeader", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 34),
+            BackgroundTransparency = 1, Parent = page,
+        })
+        tab._Order = 1
+        local titleLbl = Create("TextLabel", {
+            Name = "PageTitle", Size = UDim2.new(0.5, 0, 1, 0), BackgroundTransparency = 1,
+            Text = cfg.PageTitle or name, FontFace = Fonts.SemiBold, TextSize = 23,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Window.Theme.TextPrimary,
+            Parent = header,
+        })
+        Window._BindTheme(titleLbl, "TextColor3", "TextPrimary")
+
+        local sWrap = Create("Frame", {
+            Name = "SettingsSearch", AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 286, 0, 34),
+            BackgroundColor3 = Window.Theme.InputBg, BorderSizePixel = 0, Parent = header,
+        }, { Corner(10), Stroke(Window.Theme.InputBorder, 1, 0.45) })
+        Window._BindTheme(sWrap, "BackgroundColor3", "InputBg")
+        local ssStroke = sWrap:FindFirstChildOfClass("UIStroke")
+        if ssStroke then Window._BindTheme(ssStroke, "Color", "InputBorder") end
+        local sIcon = CreateIcon("rbxassetid://10734943674", 14, Window.Theme.TextSecondary, 4)
+        sIcon.AnchorPoint = Vector2.new(0, 0.5)
+        sIcon.Position = UDim2.new(0, 12, 0.5, 0)
+        sIcon.Parent = sWrap
+        local sBox = Create("TextBox", {
+            Name = "SettingsSearchBox", Position = UDim2.fromOffset(34, 0),
+            Size = UDim2.new(1, -94, 1, 0), BackgroundTransparency = 1, Text = "",
+            PlaceholderText = cfg.SearchPlaceholder or "Search settings",
+            PlaceholderColor3 = Window.Theme.TextMuted, TextColor3 = Window.Theme.TextPrimary,
+            FontFace = Fonts.Medium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false, Parent = sWrap,
+        })
+        Window._BindTheme(sBox, "TextColor3", "TextPrimary")
+        local keyPill = Create("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+            Size = UDim2.fromOffset(46, 22), BackgroundColor3 = Window.Theme.PillBg,
+            BorderSizePixel = 0, Parent = sWrap,
+        }, { Corner(6), Stroke(Window.Theme.PillBorder, 1, 0.5) })
+        local keyLbl = Create("TextLabel", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Ctrl F",
+            FontFace = Fonts.Medium, TextSize = 11, TextColor3 = Window.Theme.TextSecondary,
+            Parent = keyPill,
+        })
+        Window._BindTheme(keyLbl, "TextColor3", "TextSecondary")
+        tab.SearchBox = sBox
+        Window._Track(sBox:GetPropertyChangedSignal("Text"):Connect(function()
+            local main = Window.SearchBox
+            if main and main.Text ~= sBox.Text then main.Text = sBox.Text end
+        end))
+        Window._Track(sBox.Focused:Connect(function()
+            Tween(ssStroke, 0.16, { Transparency = 0.05 })
+        end))
+        Window._Track(sBox.FocusLost:Connect(function()
+            Tween(ssStroke, 0.16, { Transparency = 0.45 })
+        end))
+    end
+
+    if hasSubTabs then
+        local subbar = Create("Frame", {
+            Name = "SubTabs", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 32),
+            BackgroundTransparency = 1, Parent = page,
+        }, {
+            Create("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
+                VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8),
+            }),
+        })
+        tab._Order = 2
+        tab._SubTabs = cfg.SubTabs
+        tab._SubTabCards = {}
+        tab._SubTabPills = {}
+        tab._ActiveSubTab = cfg.DefaultSubTab or cfg.SubTabs[1]
+
+        local function StyleSubTabPills()
+            for nm, p in pairs(tab._SubTabPills) do
+                local on = nm == tab._ActiveSubTab
+                p.BackgroundTransparency = on and 0 or 1
+                if p._Label then
+                    p._Label.FontFace = on and Fonts.SemiBold or Fonts.Medium
+                    p._Label.TextColor3 = on and Window.Theme.TextPrimary or Window.Theme.TextSecondary
+                end
+                local st = p:FindFirstChildOfClass("UIStroke")
+                if st then st.Transparency = on and 0.25 or 1 end
+            end
+        end
+
+        for idx, tabName in ipairs(cfg.SubTabs) do
+            tab._SubTabCards[tabName] = {}
+            local p = Create("TextButton", {
+                Name = "SubTab_" .. tabName, LayoutOrder = idx,
+                Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundColor3 = Window.Theme.PillHover, BackgroundTransparency = 1,
+                Text = "", AutoButtonColor = false, Parent = subbar,
+            }, {
+                Corner(9), Padding(0, 14, 0, 14),
+                Stroke(Window.Theme.PillBorder, 1, 1),
+                Create("UISizeConstraint", { MaxSize = Vector2.new(240, 30) }),
+            })
+            local lbl = Create("TextLabel", {
+                Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = tabName, FontFace = Fonts.Medium,
+                TextSize = 13, TextColor3 = Window.Theme.TextSecondary, Parent = p,
+            })
+            p._Label = lbl
+            tab._SubTabPills[tabName] = p
+            Window._Track(p.MouseEnter:Connect(function()
+                if tab._ActiveSubTab ~= tabName then p.BackgroundTransparency = 0.92 end
+            end))
+            Window._Track(p.MouseLeave:Connect(function()
+                if tab._ActiveSubTab ~= tabName then p.BackgroundTransparency = 1 end
+            end))
+            Window._Track(p.MouseButton1Click:Connect(function()
+                tab:SetSubTab(tabName)
+            end))
+        end
+        StyleSubTabPills()
+        tab._StyleSubTabs = StyleSubTabPills
+
+        function tab:SetSubTab(tabName)
+            if not tab._SubTabPills[tabName] or tab._ActiveSubTab == tabName then return end
+            tab._ActiveSubTab = tabName
+            StyleSubTabPills()
+            local q = Window.SearchBox and Window.SearchBox.Text or ""
+            local searching = q ~= ""
+            for _, sec in ipairs(Window.AllSections) do
+                if sec.Tab == tab and sec.Card and sec.Card.Parent then
+                    local subOk = sec.SubTab == nil or sec.SubTab == tabName
+                    if searching then
+                        sec.Card.Visible = subOk and sec._SearchMatch ~= false
+                    else
+                        sec.Card.Visible = subOk
+                    end
+                end
+            end
+            page.CanvasPosition = Vector2.new(page.CanvasPosition.X, 0)
+            if tab._SubTabMove then pcall(function() tab._SubTabMove:Cancel() end) end
+            page.Position = UDim2.fromOffset(0, 9)
+            tab._SubTabMove = Tween(page, 0.24, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        end
+    end
+
     local function SelectTab()
         Window:CloseDropdowns()
         Window:_HideTooltip()
@@ -4790,8 +4949,13 @@ function SableUI:AddTab(cfg, pIcon)
         end
         collapse = SetupCollapsible(bodyWrap, body, chev, isOpen)
 
+        if tab and tab._SubTabs and sCfg.SubTab then
+            if not tab._SubTabCards[sCfg.SubTab] then tab._SubTabCards[sCfg.SubTab] = {} end
+            card.Visible = sCfg.SubTab == tab._ActiveSubTab
+        end
         local section = {
             Window = Window, Tab = tab, Card = card, Body = body, Title = sCfg.Title or "",
+            SubTab = sCfg.SubTab, _SearchMatch = true,
             SetOpen = function(_, st, instant)
                 isOpen = st == true
                 collapse.SetOpen(isOpen, not instant)
