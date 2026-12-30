@@ -1268,11 +1268,12 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
                     old:Destroy()
                     return
                 end
+                local menuW = old.AbsoluteSize.X / scale
                 inlineHost.Size = UDim2.new(1, 0, 0, math.max(startRowH, 30))
-                old.Size = UDim2.new(1, 0, 0, startMenuH)
+                old.Size = UDim2.fromOffset(menuW, startMenuH)
                 closingMenu = old
                 rowTween = Tween(inlineHost, 0.26, { Size = UDim2.new(1, 0, 0, 30) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
-                menuTween = Tween(old, 0.26, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
+                menuTween = Tween(old, 0.26, { Size = UDim2.fromOffset(menuW, 0) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
                 menuTween.Completed:Once(function()
                     if closingMenu == old then
                         closingMenu = nil
@@ -3446,8 +3447,9 @@ end
 
 function SableUI:CloseDropdowns()
     if self.DropdownCatcher then self.DropdownCatcher.Visible = false end
-    for _, closeFn in ipairs(self.OpenDropdowns) do pcall(closeFn) end
+    local open = table.clone(self.OpenDropdowns)
     table.clear(self.OpenDropdowns)
+    for _, closeFn in ipairs(open) do pcall(closeFn) end
 end
 
 function SableUI:Notify(cfg)
