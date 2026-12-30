@@ -4864,7 +4864,7 @@ function SableUI:AddTab(cfg, pIcon)
         mobiusHero.AnchorPoint = Vector2.new(1, 0.5)
         mobiusHero.Position = UDim2.new(1, -6, 0.5, 0)
         mobiusHero.Parent = heroTop
-        if mobiusHero:IsA("ImageLabel") then OnThemeChanged(function() mobiusHero.ImageColor3 = Window.Theme.TextPrimary end) end
+        if mobiusHero:IsA("ImageLabel") then Window._OnThemeChanged(function() mobiusHero.ImageColor3 = Window.Theme.TextPrimary end) end
 
         local statsRow = Create("Frame", {
             Size = UDim2.new(1, -210, 1, 0), BackgroundTransparency = 1, ZIndex = 4, Parent = heroTop,
