@@ -90,9 +90,9 @@ local Themes = {
         CanvasBottom    = Color3.fromRGB(8, 9, 11),
         GlowA           = Color3.fromRGB(122, 138, 152),
         GlowB           = Color3.fromRGB(150, 92, 132),
-        GlowTransparency = 0.86,
+        GlowTransparency = 0.72,
         DotColor        = Color3.fromRGB(228, 236, 240),
-        DotTransparency = 0.76,
+        DotTransparency = 0.60,
         CardBg          = Color3.fromRGB(23, 24, 26),
         CardBgElevated  = Color3.fromRGB(31, 32, 34),
         CardBorder      = Color3.fromRGB(40, 41, 43),
@@ -131,9 +131,9 @@ local Themes = {
         CanvasBottom    = Color3.fromRGB(224, 230, 240),
         GlowA           = Color3.fromRGB(118, 146, 204),
         GlowB           = Color3.fromRGB(174, 156, 224),
-        GlowTransparency = 0.845,
+        GlowTransparency = 0.74,
         DotColor        = Color3.fromRGB(105, 122, 148),
-        DotTransparency = 0.72,
+        DotTransparency = 0.66,
         CardBg          = Color3.fromRGB(255, 255, 255),
         CardBgElevated  = Color3.fromRGB(246, 248, 252),
         CardBorder      = Color3.fromRGB(205, 212, 223),
@@ -172,9 +172,9 @@ local Themes = {
         CanvasBottom    = Color3.fromRGB(5, 5, 17),
         GlowA           = Color3.fromRGB(72, 80, 240),
         GlowB           = Color3.fromRGB(154, 84, 255),
-        GlowTransparency = 0.77,
+        GlowTransparency = 0.68,
         DotColor        = Color3.fromRGB(190, 198, 255),
-        DotTransparency = 0.74,
+        DotTransparency = 0.58,
         CardBg          = Color3.fromRGB(19, 18, 46),
         CardBgElevated  = Color3.fromRGB(23, 22, 58),
         CardBorder      = Color3.fromRGB(35, 34, 78),
@@ -213,9 +213,9 @@ local Themes = {
         CanvasBottom    = Color3.fromRGB(232, 215, 186),
         GlowA           = Color3.fromRGB(226, 160, 94),
         GlowB           = Color3.fromRGB(194, 146, 206),
-        GlowTransparency = 0.835,
+        GlowTransparency = 0.72,
         DotColor        = Color3.fromRGB(145, 104, 66),
-        DotTransparency = 0.74,
+        DotTransparency = 0.66,
         CardBg          = Color3.fromRGB(255, 249, 239),
         CardBgElevated  = Color3.fromRGB(246, 236, 220),
         CardBorder      = Color3.fromRGB(222, 202, 174),
@@ -254,9 +254,9 @@ local Themes = {
         CanvasBottom    = Color3.fromRGB(12, 24, 19),
         GlowA           = Color3.fromRGB(108, 196, 158),
         GlowB           = Color3.fromRGB(82, 150, 168),
-        GlowTransparency = 0.815,
+        GlowTransparency = 0.70,
         DotColor        = Color3.fromRGB(190, 240, 212),
-        DotTransparency = 0.76,
+        DotTransparency = 0.62,
         CardBg          = Color3.fromRGB(27, 48, 38),
         CardBgElevated  = Color3.fromRGB(34, 60, 47),
         CardBorder      = Color3.fromRGB(50, 84, 66),
@@ -678,7 +678,7 @@ local function GetEmbeddedAsset(fname, b64)
     return nil
 end
 
-local DotGridB64 = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAnUlEQVR42u2VsQ7CMAxEX2izMJdPaT+FjyYfwchA50oognS5oWKgLiQSUmPJQ06RL3YuF5dSomQcKByVYAcE7Ya97m2dchI0gFcCROUzB0EDHIEOOAm7AyMwrZG0hrF4FR+AXngALsANeH0al6UDr5P3wHmBX9XF4+9VFDXzsMCCsLgqPYOb/nTJzmjXX8vUbfgPij40c8HqppUgf8zuJyr3oAtHNQAAAABJRU5ErkJggg=="
+local DotGridB64 = "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAQElEQVR42mP8//8/AzUBEwOVwaiBI8FAFiItFYKy3zEwMPyj1IVCDAwMbVAsRHcvMxKR9UjyMuNoXh41cBAYCADnmw5P7XYZZgAAAABJRU5ErkJggg=="
 local GlowB64 = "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"
 
 local function drawTri3D(parent, a, b, c, color)
@@ -3268,7 +3268,7 @@ function SableUI.CreateWindow(config)
     CanvasStroke.Parent = Canvas
     BindTheme(CanvasStroke, "Color", "CanvasBorder")
 
-    -- Layered decorative backdrop: theme gradient + drifting radial glows + tiled dot matrix
+    -- Layered decorative backdrop: diagonal gradient + soft corner glows + masked dot matrix (top-left fade)
     local Backdrop = Create("Frame", {
         Name = "Backdrop", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
         ClipsDescendants = true, ZIndex = 0, Parent = Canvas,
@@ -3279,7 +3279,7 @@ function SableUI.CreateWindow(config)
         BorderSizePixel = 0, ZIndex = 0, Parent = Backdrop,
     })
     local BgGrad = Create("UIGradient", {
-        Rotation = 128, Color = ColorSequence.new(Window.Theme.CanvasTop, Window.Theme.CanvasBottom), Parent = BgBase,
+        Rotation = 45, Color = ColorSequence.new(Window.Theme.CanvasTop, Window.Theme.CanvasBottom), Parent = BgBase,
     })
     BindTheme(BgGrad, "Color", "CanvasTop", function(_, t)
         return ColorSequence.new(t.CanvasTop, t.CanvasBottom)
@@ -3289,14 +3289,14 @@ function SableUI.CreateWindow(config)
     local glowA, glowB = nil, nil
     if glowAsset then
         glowA = Create("ImageLabel", {
-            Name = "GlowA", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.80, 0, -0.04, 0),
-            Size = UDim2.fromOffset(470, 470), BackgroundTransparency = 1, BorderSizePixel = 0,
+            Name = "GlowA", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.04, 0, -0.08, 0),
+            Size = UDim2.fromOffset(560, 560), BackgroundTransparency = 1, BorderSizePixel = 0,
             Image = glowAsset, ImageColor3 = Window.Theme.GlowA, ImageTransparency = Window.Theme.GlowTransparency,
             ScaleType = Enum.ScaleType.Fit, ZIndex = 0, Parent = Backdrop,
         })
         glowB = Create("ImageLabel", {
-            Name = "GlowB", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.08, 0, 1.06, 0),
-            Size = UDim2.fromOffset(430, 430), BackgroundTransparency = 1, BorderSizePixel = 0,
+            Name = "GlowB", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.98, 0, 1.04, 0),
+            Size = UDim2.fromOffset(470, 470), BackgroundTransparency = 1, BorderSizePixel = 0,
             Image = glowAsset, ImageColor3 = Window.Theme.GlowB, ImageTransparency = Window.Theme.GlowTransparency,
             ScaleType = Enum.ScaleType.Fit, ZIndex = 0, Parent = Backdrop,
         })
@@ -3307,22 +3307,39 @@ function SableUI.CreateWindow(config)
         Track(RunService.RenderStepped:Connect(function()
             if not Window.Visible or not Backdrop.Parent then return end
             local t = os.clock()
-            glowA.Position = UDim2.new(0.80, math.sin(t * 0.17) * 18, -0.04, math.cos(t * 0.13) * 11)
-            glowB.Position = UDim2.new(0.08, math.cos(t * 0.14) * 15, 1.06, math.sin(t * 0.19) * 9)
+            glowA.Position = UDim2.new(0.04 + math.sin(t * 0.17) * 0.012, 0, -0.08 + math.cos(t * 0.13) * 0.02, 0)
+            glowB.Position = UDim2.new(0.98 + math.cos(t * 0.14) * 0.01, 0, 1.04 + math.sin(t * 0.19) * 0.018, 0)
         end))
     end
 
-    local dotAsset = GetEmbeddedAsset("phoros_bgdot_v1.png", DotGridB64)
+    local dotAsset = GetEmbeddedAsset("phoros_bgdot_v2.png", DotGridB64)
     if dotAsset then
+        local function DotMaskSeq(base)
+            return NumberSequence.new({
+                NumberSequenceKeypoint.new(0, base),
+                NumberSequenceKeypoint.new(0.28, math.min(1, base + 0.05)),
+                NumberSequenceKeypoint.new(0.48, math.min(1, base + 0.48)),
+                NumberSequenceKeypoint.new(0.64, 1),
+                NumberSequenceKeypoint.new(1, 1),
+            })
+        end
         local dots = Create("ImageLabel", {
             Name = "Dots", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
-            Image = dotAsset, ImageColor3 = Window.Theme.DotColor, ImageTransparency = Window.Theme.DotTransparency,
-            ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(22, 22),
-            ResampleMode = Enum.ResamplerMode.Default, ZIndex = 1, Parent = Backdrop,
+            Image = dotAsset, ImageColor3 = Window.Theme.DotColor, ImageTransparency = 0,
+            ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(20, 20),
+            ResampleMode = Enum.ResamplerMode.Default, ZIndex = 1, Parent = Backdrop, Visible = false,
+        })
+        local dotGrad = Create("UIGradient", {
+            Rotation = 45, Transparency = DotMaskSeq(Window.Theme.DotTransparency), Parent = dots,
         })
         BindTheme(dots, "ImageColor3", "DotColor")
-        BindTheme(dots, "ImageTransparency", "DotTransparency")
+        OnThemeChanged(function(t)
+            dotGrad.Transparency = DotMaskSeq(t.DotTransparency)
+        end)
         Window.BackdropDots = dots
+        function Window:_SetBackdropDots(enabled)
+            if self.BackdropDots then self.BackdropDots.Visible = enabled == true end
+        end
     end
 
     local OverlayLayer = Create("Frame", {
@@ -4748,6 +4765,7 @@ function SableUI:AddTab(cfg, pIcon)
         end
     end
 
+    local showDots = (cfg.Dots ~= nil and cfg.Dots == true) or (name ~= "Home" and cfg.Dots ~= false)
     local function SelectTab()
         Window:CloseDropdowns()
         Window:_HideTooltip()
@@ -4766,6 +4784,7 @@ function SableUI:AddTab(cfg, pIcon)
 
         page.Position = UDim2.fromOffset(0, 11)
         Tween(page, 0.30, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        if Window._SetBackdropDots then Window:_SetBackdropDots(showDots) end
         Window:_MoveActivePill(btn, false)
     end
     tab._Select = SelectTab
@@ -4799,6 +4818,7 @@ function SableUI:AddTab(cfg, pIcon)
             page.Visible = true
             nameLbl.TextColor3 = Window.Theme.TextPrimary
             SetIconColor(iconObj, isImg, Window.Theme.TextPrimary, false)
+            if Window._SetBackdropDots then Window:_SetBackdropDots(showDots) end
             Window:_MoveActivePill(btn, true)
         end)
     end
