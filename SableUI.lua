@@ -1805,11 +1805,16 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
         RegisterSearch(cfg.Name, row)
         Window:_AttachTooltip(row, cfg.Tooltip)
 
+        local rowHead = Create("Frame", {
+            Name = "Head", Size = UDim2.new(1, 0, 0, 30),
+            BackgroundTransparency = 1, ZIndex = zBase, Parent = row,
+        })
+
         local lbl = Create("TextLabel", {
             Size = UDim2.new(0.46, 0, 1, 0), BackgroundTransparency = 1,
             Text = cfg.Name or "Dropdown", FontFace = Fonts.Medium, TextSize = 13,
             TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = row,
+            TextColor3 = Window.Theme.TextPrimary, ZIndex = zBase, Parent = rowHead,
         })
         Window._BindTheme(lbl, "TextColor3", "TextPrimary")
 
@@ -1817,7 +1822,7 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
             Size = UDim2.new(0, 0, 0, 28), AutomaticSize = Enum.AutomaticSize.X,
             BackgroundColor3 = Window.Theme.PillBg, Text = "", AutoButtonColor = false,
-            ClipsDescendants = true, ZIndex = zBase, Parent = row,
+            ClipsDescendants = true, ZIndex = zBase, Parent = rowHead,
         }, {
             PillCorner(), Padding(0, 11, 0, 13),
             Create("UISizeConstraint", { MaxSize = Vector2.new(210, 28) }),
