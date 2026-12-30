@@ -3622,6 +3622,7 @@ function SableUI:SetTheme(themeName)
     for _, fn in ipairs(self.ThemeCallbacks) do
         pcall(fn, nextTheme)
     end
+    if self._OnThemeSet then pcall(self._OnThemeSet, themeName) end
 end
 
 function SableUI:CloseDropdowns()
@@ -3841,8 +3842,8 @@ function SableUI:ShowThemePicker()
     })
     local closeBtn = Create("TextButton", {
         AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0, 16),
-        Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1, Text = "✕",
-        FontFace = Fonts.Medium, TextSize = 18, TextColor3 = Color3.fromRGB(88, 90, 95),
+        Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1, Text = "X",
+        FontFace = Fonts.SemiBold, TextSize = 16, TextColor3 = Color3.fromRGB(88, 90, 95),
         AutoButtonColor = false, ZIndex = 96, Parent = dialog,
     })
     local row = Create("Frame", {
