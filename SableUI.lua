@@ -1380,25 +1380,37 @@ local function AttachWidgets(Window, tab, containerApi, bodyFrame, parentFolders
             local targetH = listH + 12
 
             if inline then
+                local scale = math.max(Window.ScaleValue or 1, 0.5)
+                local rowW = inlineHost.AbsoluteSize.X / scale
+                local menuW = math.clamp(pill.AbsoluteSize.X / scale, 190, 240)
+                menuW = math.min(menuW, math.max(rowW, 120))
+                local maxH = 262
+                local fullH = targetH
+                local shownH = math.min(fullH, maxH)
                 local m = Create("Frame", {
-                    Name = "DropdownMenu", Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 0, 0),
+                    Name = "DropdownMenu", AnchorPoint = Vector2.new(1, 0),
+                    Position = UDim2.new(1, 0, 0, 36), Size = UDim2.fromOffset(menuW, 0),
                     BackgroundColor3 = Window.Theme.CardBgElevated, BorderSizePixel = 0,
                     ClipsDescendants = true, Active = true, ZIndex = zBase + 4, Parent = inlineHost,
-                }, { Corner(10), Stroke(Window.Theme.PillBorder, 1, 0.30) })
+                }, { Corner(10), Stroke(Window.Theme.PillBorder, 1, 0.30), Padding(6, 6, 6, 6) })
                 Window._BindTheme(m, "BackgroundColor3", "CardBgElevated")
                 local ms = m:FindFirstChildOfClass("UIStroke")
                 if ms then Window._BindTheme(ms, "Color", "PillBorder") end
                 menu = m
-                local list = Create("Frame", {
-                    Name = "OptionList", Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, listH),
-                    BackgroundTransparency = 1, ZIndex = zBase + 5, Parent = m,
+                local list = Create("ScrollingFrame", {
+                    Name = "OptionList", Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 1, -12),
+                    BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = zBase + 5, Parent = m,
+                    CanvasSize = UDim2.new(0, 0, 0, listH), AutomaticCanvasSize = Enum.AutomaticSize.None,
+                    ScrollBarThickness = 3, ScrollBarImageColor3 = Window.Theme.PillBorder,
+                    ScrollingDirection = Enum.ScrollingDirection.Y, ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+                    Active = true,
                 }, { Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }) })
                 for idx, opt in ipairs(opts) do
                     MakeOptionRow(list, opt, idx, zBase + 6)
                 end
                 inlineHost.Size = UDim2.new(1, 0, 0, 30)
-                rowTween = Tween(inlineHost, 0.34, { Size = UDim2.new(1, 0, 0, 30 + 6 + targetH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                menuTween = Tween(m, 0.34, { Size = UDim2.new(1, 0, 0, targetH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                rowTween = Tween(inlineHost, 0.34, { Size = UDim2.new(1, 0, 0, 30 + 6 + shownH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                menuTween = Tween(m, 0.34, { Size = UDim2.fromOffset(menuW, shownH) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
                 table.insert(menuConns, UserInputService.InputBegan:Connect(function(input)
                     if not isOpen then return end
                     local ut = input.UserInputType
@@ -2988,6 +3000,9 @@ function SableUI.CreateWindow(config)
             end
         end
 
+        if Window.ActivePill then
+            Window.ActivePill.Visible = Window.ActiveTab ~= nil and Window.ActiveTab.Button.Visible == true
+        end
         if Window.ActiveTab and Window.ActiveTab.Button.Visible then
             task.defer(function()
                 Window:_MoveActivePill(Window.ActiveTab.Button, true)
