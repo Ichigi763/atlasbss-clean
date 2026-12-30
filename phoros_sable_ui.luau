@@ -14,7 +14,7 @@ local Lighting = game:GetService("Lighting")
 local LocalPlayer = Players.LocalPlayer
 
 -- Load SableUI v2.2 from separate sable-ui-preview branch (cache-busted + pcall-safe)
-local SABLE_URL = "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/sable-ui-preview/SableUI.lua?t=" .. tostring(os.time())
+local SABLE_URL = "https://raw.githubusercontent.com/Ichigi763/atlasbss-clean/35477f1/SableUI.lua"
 local okHttp, sableSrc = pcall(game.HttpGet, game, SABLE_URL)
 assert(okHttp and type(sableSrc) == "string" and #sableSrc > 0, "Failed to fetch SableUI: " .. tostring(sableSrc))
 local sableChunk, compileErr = loadstring(sableSrc)
