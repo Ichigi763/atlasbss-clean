@@ -4306,10 +4306,8 @@ function SableUI:AddTab(cfg, pIcon)
             for nm, p in pairs(tab._SubTabPills) do
                 local on = nm == tab._ActiveSubTab
                 p.BackgroundTransparency = on and 0 or 1
-                if p._Label then
-                    p._Label.FontFace = on and Fonts.SemiBold or Fonts.Medium
-                    p._Label.TextColor3 = on and Window.Theme.TextPrimary or Window.Theme.TextSecondary
-                end
+                p.FontFace = on and Fonts.SemiBold or Fonts.Medium
+                p.TextColor3 = on and Window.Theme.TextPrimary or Window.Theme.TextSecondary
                 local st = p:FindFirstChildOfClass("UIStroke")
                 if st then st.Transparency = on and 0.25 or 1 end
             end
@@ -4321,18 +4319,13 @@ function SableUI:AddTab(cfg, pIcon)
                 Name = "SubTab_" .. tabName, LayoutOrder = idx,
                 Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundColor3 = Window.Theme.PillHover, BackgroundTransparency = 1,
-                Text = "", AutoButtonColor = false, Parent = subbar,
+                Text = tabName, FontFace = Fonts.Medium, TextSize = 13,
+                TextColor3 = Window.Theme.TextSecondary, AutoButtonColor = false, Parent = subbar,
             }, {
                 Corner(9), Padding(0, 14, 0, 14),
                 Stroke(Window.Theme.PillBorder, 1, 1),
                 Create("UISizeConstraint", { MaxSize = Vector2.new(240, 30) }),
             })
-            local lbl = Create("TextLabel", {
-                Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
-                BackgroundTransparency = 1, Text = tabName, FontFace = Fonts.Medium,
-                TextSize = 13, TextColor3 = Window.Theme.TextSecondary, Parent = p,
-            })
-            p._Label = lbl
             tab._SubTabPills[tabName] = p
             Window._Track(p.MouseEnter:Connect(function()
                 if tab._ActiveSubTab ~= tabName then p.BackgroundTransparency = 0.92 end
